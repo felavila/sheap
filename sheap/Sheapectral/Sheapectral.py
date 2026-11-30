@@ -657,10 +657,9 @@ class Sheapectral:
 			posterior = data.get("posterior"),
 			chi2_red = data.get("chi2_red"),
 			fitkwargs = data.get("fitkwargs"),
-			elapsed_time= data.get("elapsed_time")
-		)
-		obj.plotter = SheapPlot(sheap=obj)
+			elapsed_time= data.get("elapsed_time"))
 		obj.spectral_model = make_fused_profiles(obj.result.profile_functions)
+		obj.plotter = SheapPlot(sheap=obj)
 		return obj
 	
 	def _save(self):
