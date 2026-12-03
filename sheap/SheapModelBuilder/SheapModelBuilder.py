@@ -241,6 +241,7 @@ class SheapModelBuilder:
         lines_to_use = None,
         narrow_mode = "region",
         broad_mode = "region",
+        lines2add = {},
         **kwargs) -> None:
         """
         Initialize the SheapModelBuilder with region bounds and options.
@@ -301,6 +302,7 @@ class SheapModelBuilder:
         self.known_tied_relations = known_tied_relations
         self.narrow_mode = narrow_mode
         self.broad_mode = broad_mode
+        self.lines2add = lines2add
         if narrow_mode not in ["region","element"]:
             raise ValueError(f"narrow_mode: '{narrow_mode}' is not valid. " f"Available mode: ['region','element']")
         if broad_mode not in ["region","element"]:
@@ -351,7 +353,9 @@ class SheapModelBuilder:
         broad_mode =  None,
         narrow_mode =  None,
         known_tied_relations =  None,
-        lines2remove = []
+        lines2remove = [],
+        lines2add = None,
+
         ):
         """
         Build a `SheapModel` of `SpectralLine` objects based on settings.
@@ -402,7 +406,7 @@ class SheapModelBuilder:
         narrow_mode = get(narrow_mode,self.narrow_mode)
         known_tied_relations = get(known_tied_relations,self.known_tied_relations)
         continuum_profile = get(continuum_profile, self.continuum_profile)
-        
+        lines2add = get(lines2add,self.lines2add)
         ##
         if isinstance(continuum_profile,dict):
             continuum_profile = [continuum_profile]
@@ -426,6 +430,12 @@ class SheapModelBuilder:
         
         self.region_list = [] #place holder name  
         lines_to_use = {}
+
+        for r in lines2add.keys():
+            for line in  lines2add[r]:
+                #add a constrain on what is a line
+                print(f"{line} added in region {r}")
+                self.lines_available[r] += [line]
         for pseudo_region_name,list_dict in self.lines_available.items():
             comps = []
             lines_to_use[pseudo_region_name] = []

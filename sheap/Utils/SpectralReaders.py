@@ -97,10 +97,7 @@ def fits_reader_4most(file: str):
     hdul = fits.open(file)
     data = hdul[1].data
     header_array = np.array([hdul[0].header["RA"], hdul[0].header["DEC"]])
-    data_array = np.array([
-        data["WAVE"],
-        data["FLUX"],
-        data["ERR"]])
+    data_array = np.array([data["WAVE"], data["FLUX"],data["ERR"]])
     return data_array.squeeze(), header_array
 
 def fits_reader_simulation(file: str, chanel: int = 1, template: bool = False):
