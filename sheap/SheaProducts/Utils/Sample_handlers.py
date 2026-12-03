@@ -41,28 +41,31 @@ from uncertainties import unumpy
 #TODO clean up 
 
 def concat_dicts_combine(list_of_dicts):
+
     out = {}
-    lines =[]
-    for line,values in list_of_dicts.items():
-        for k,v in values.items():
-            if k not in out.keys():
-                out[k] = [v]
-            else:
-                out[k].append(v)
+    lines = []
+
+    for line, values in list_of_dicts:
+        for k, v in values.items():
+            out.setdefault(k, []).append(v)
         lines.append(line)
-    
-    # flatten or stack if numeric/array-like
+
     for k, v in out.items():
+
         if "component" not in k:
-            out[k] = np.concatenate(v, axis=1) #np.stack(*v, axis=1)#.squeeze()
-            #print(np.concatenate(v, axis=1).shape)
+            out[k] = np.concatenate(v, axis=1)
         else:
             out[k] = v
+
     line_names = np.array(lines)
+
     out["lines"] = line_names
-    out["idx_by_name"] = { name: np.where(line_names == name)[0]  for name in np.unique(line_names)}
-    out["combined"] = [True]*len(line_names)
-    return {"broad": dict(out)}
+
+    out["idx_by_name"] = {name: np.where(line_names == name)[0]for name in np.unique(line_names)}
+
+    out["combined"] = [True] * len(line_names)
+
+    return {"broad": out}
 
 def concat_dicts(list_of_dicts):
     """

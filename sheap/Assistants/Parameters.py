@@ -132,7 +132,7 @@ class Parameters:
     ):
         lo = -jnp.inf if min is None else float(min)
         hi =  jnp.inf if max is None else float(max)
-        self._any_shared = shared
+        self._any_shared = self._any_shared or shared
         self._list.append(
             Parameter(
                 name=name,
@@ -614,13 +614,7 @@ class Parameters:
         )
         return lo, hi
 
-def build_Parameters(
-    tied_map,
-    params_dict,
-    initial_params,
-    constraints,
-    shared_params=None,
-):
+def build_Parameters(tied_map, params_dict, initial_params, constraints,shared_params=None,):
     """
     Construct a Parameters object while preserving the distinction between:
 

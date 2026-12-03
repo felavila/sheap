@@ -371,6 +371,8 @@ class SheapModelFitting:
         if verbose:
             print("learning_rate:",learning_rate,"num_steps:",num_steps,"non_optimize_in_axis:",non_optimize_in_axis,)
         self.params_class = self._build_params_class(initial_params,shared_params=shared_params)
+        #print(self.params_class._any_shared)
+        #self.params_class._any_shared = True
         minimizer = Minimizer(model,non_optimize_in_axis=non_optimize_in_axis,num_steps=num_steps,weighted=weighted,learning_rate=learning_rate,param_converter=self.params_class,
             penalty_function = penalty_function,method=method, penalty_weight= penalty_weight,curvature_weight= curvature_weight,smoothness_weight= smoothness_weight,max_weight= max_weight,
             batch_mode = batch_mode,convergence_options=convergence_options,global_reduction=global_reduction
@@ -378,6 +380,10 @@ class SheapModelFitting:
 
         try:
             #faster why?
+            # print("initial_params:", initial_params.shape)
+            # print("norm_spec:", norm_spec.shape)
+            # print("shared_params:", shared_params)
+            # print("batch_mode:", batch_mode)
             params, loss = minimizer(initial_params, *norm_spec.transpose(1, 0, 2), self.constraints)
             self.minimizer = minimizer
             self.norm_spec = norm_spec

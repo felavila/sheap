@@ -456,6 +456,8 @@ class Sheapectral:
 			self.spectral_model = self.fitting_class.model #the actual model is
 			self.params_class = self.fitting_class.params_class
 			
+
+			
 			fit_output = self.fitting_class.sheapresult
 			fit_output.source = "computed"
 			self.result = SheapResult(
@@ -627,7 +629,7 @@ class Sheapectral:
 				print("Model loaded as modelbuild")
 			data.get("SheapModelBuilder_kwargs")["verbose"] = verbose
 			obj.makemodel(**data.get("SheapModelBuilder_kwargs"))
-
+		#print(list(data.keys()))
 		if "paramclass_list" in data.keys():
 			if verbose:
 				print("params_class loaded")
@@ -705,7 +707,7 @@ class Sheapectral:
 			"SheapModelBuilder_kwargs":self.modelbuild.kwargs,
 			"paramclass_list": paramclass2list(self.params_class)
 		}
-
+		#print(dic_.keys())
 		estimated_size = sys.getsizeof(pickle.dumps(dic_))
 		print(f"Estimated pickle size: {estimated_size / 1024:.2f} KB")
 
@@ -970,11 +972,7 @@ class Sheapectral:
 		bins = np.linspace(np.min(param_values),np.max(param_values), 40)
 		fig, ax = plt.subplots(figsize=(10, 6))
 
-		ax.hist(
-			param_values,
-			bins=bins,
-			alpha=0.7,
-			color="#2781d65c",)
+		ax.hist(param_values, bins=bins, alpha=0.7, color="#2781d65c",)
 
 		ax.set_xlabel(param_name, fontsize=18)
 		ax.set_ylabel("Number of spectra", fontsize=18)

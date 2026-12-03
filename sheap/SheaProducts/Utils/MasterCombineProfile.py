@@ -50,21 +50,34 @@ class MasterCombineProfile:
 			combine_c = self.combine_classical_all(basic_params,distances,full_cont_params)
 			combined["basic_params_combined_classical"] = concat_dicts_combine(combine_c)
 		return combined
+	
 	def combine_kinematic_all(self,basic_params,distances,full_cont_params):
-		out = {}
+		out = []
 		for line in self.LINES_TO_COMBINE:
 			L = combine_kinematic(basic_params=basic_params,line=line,limit_velocity=self.limit_velocity,full_cont_profile=self.full_cont_profile,full_cont_params=full_cont_params,C_KMS=self.C_KMS, distances=distances, ucont_params=self.ucont_params,)	
 			if L is not None:
-				out[line] = L
+				out.append((line, L))
 		return out
 	
-	def combine_classical_all(self,basic_params,distances,full_cont_params):
-		out = {}
+	def combine_classical_all(self, basic_params, distances, full_cont_params):
+
+		out = []
+
 		for line in self.LINES_TO_COMBINE:
-			L = combine_classical(basic_params=basic_params,line=line, 
-                         C_KMS=self.C_KMS, distances=distances,full_cont_profile=self.full_cont_profile_NONE,full_cont_params=full_cont_params,)
+
+			kwargs = dict(basic_params=basic_params,line=line, C_KMS=self.C_KMS,full_cont_profile=self.full_cont_profile_NONE,full_cont_params=full_cont_params,)
+
+			L = combine_classical(**kwargs)
+
 			if L is not None:
-				out[line] = L
+				out.append((line, L))
+
+			if line == "MgII":
+				for i in range(self.n_broad):
+					L = combine_classical(**kwargs, ncomp=i+1)
+					if L is not None:
+						out.append((line, L))
+
 		return out
 
 	def _get_index(self,basic_params):
@@ -93,22 +106,29 @@ class MasterCombineProfile:
  
 
 def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_cont_params=None,
-                      C_KMS=DEFAULT_C_KMS,DEFAULT_lambda_ref={"Halpha": 6564.61,  "Hbeta": 4862.68,"MgII": 2798.75,"CIV": 1549.48}):
+                      C_KMS=DEFAULT_C_KMS,DEFAULT_lambda_ref={"Halpha": 6564.61,  "Hbeta": 4862.68,"MgII": 2798.75,"CIV": 1549.48},ncomp=None):
 	#This method rellay in belibe in the redshift
 	#re-interpretation of https://github.com/legolason/PyQSOFit/issues/?
 	#TODO single etc etc 
 	#continuum_func_1D -> is one 1D because we are using it over the (0,None) axis
 	#This method dosent have eerrors because dosent make sence.
 	#TODO Check the array shapes and dimensions so we can remove the list of T and atlaset_2
-	lambda_ref = DEFAULT_lambda_ref[line]
 	
 	broad_params = basic_params.get("broad", {})
-	idx_broad = [i for i,L in enumerate(broad_params.get("lines",[])) if L.lower() == line.lower()]
- 
+	if line=="MgII":
+		idx_broad = np.array([i for i,L in enumerate(broad_params.get("lines",[])) if ("mgii" in L.lower())])
+		components =  np.array(broad_params["component"])[idx_broad]
+		if ncomp:
+			idx_broad = idx_broad[components==ncomp]
+			components = components[components==ncomp]
+	else:
+		idx_broad = [i for i,L in enumerate(broad_params.get("lines",[])) if (L.lower() == line.lower())]
+		components =  np.array(broad_params["component"])[idx_broad]
+
+
 	if len(idx_broad) < 2:
 		return
-	broad_params = basic_params["broad"]
-	components =  np.array(broad_params["component"])[idx_broad]
+	lambda_ref = DEFAULT_lambda_ref[line]
 	gg = GaussianSum(len(idx_broad))
 	#check in comming iterations if this generate overcharge <-
 	b_mu = jnp.asarray(broad_params["center"])[:,idx_broad].astype(jnp.float32)
@@ -116,6 +136,7 @@ def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_
 	b_amp   = jnp.asarray(broad_params["amplitude"])[:,idx_broad].astype(jnp.float32)    # (Nobj, NB)
 	
 	_ = np.stack([b_amp, b_mu,b_sigma], axis=2)
+	#print(_.shape)
 	line_params = jnp.array(_.transpose(0, 2, 1).reshape(_.shape[0], -1)).astype(jnp.float32)
 	left = np.min(b_mu - 3*b_sigma,axis=1)
 	right = np.max(b_mu + 3*b_sigma,axis=1)
@@ -130,7 +151,7 @@ def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_
 	#peak_A     = wave[i_peak]                         
 	half       = 0.5 * jnp.max(model_sum, axis=1)     
 	f          = model_sum - half[:, None]                 
-							   
+				   
 	Nlam   = wave.shape[0]
 	idxs   = jnp.arange(Nlam - 1)                    
 	eps = 1e-30
@@ -166,7 +187,7 @@ def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_
 	sigma_kms = fwhm_kms / (2.0 * np.sqrt(2.0 * np.log(2.0)))
 
 	flux  = np.trapezoid(model_sum, wave, axis=1)
-	luminosity = calc_luminosity(jnp.array(distances), flux)#just to be consisten with our self
+	#luminosity = calc_luminosity(jnp.array(distances), flux)#just to be consisten with our self
 	eqw = np.zeros_like(flux)
 	if full_cont_profile:
 		continuum_vals = full_cont_profile(wave,full_cont_params)

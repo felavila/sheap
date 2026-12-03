@@ -71,7 +71,7 @@ from sheap.Utils.Constants import DEFAULT_BOL_CORRECTIONS, DEFAULT_SINGLE_EPOCH_
 #TODO this will be SheapBasicProducts
 
 class SheaProducts:
-    _BASE_REQUIRED = ("model", "dependencies", "spectra", "mask", "sheapmodel", "method", "d")
+    _BASE_REQUIRED = ("model", "dependencies", "spectra", "mask", "sheapmodel", "method")
 
     def __init__(self,*,samplerclass: Optional[object] = None,model=None,dependencies=None,spectra=None,mask=None,sheapmodel=None,method=None,d=None,
         BOL_CORRECTIONS=None,SINGLE_EPOCH_ESTIMATORS=None,C_KMS=None,
@@ -107,18 +107,20 @@ class SheaProducts:
         self.full_cont_idx = np.concatenate([self.by_region[key].flat_param_indices_global for key in self.by_region.keys() if key in ["fe", "continuum", "host","balmer"]])
         self.cont_profile = jit(vmap(self.by_region["continuum"].combined_profile, in_axes=(None, 0)))
         ##summarize_spectral_lines(sheapspectral.result.sheapmodel.lines) this have to be the way to handle this.
-        n_broad = len(getattr(self.by_region.get("broad"), "lines", []))
+        self.lines_broad = getattr(self.by_region.get("broad"), "lines", [])
+        n_broad = len(self.lines_broad)
         n_narrow = len(getattr(self.by_region.get("narrow"), "lines", []))
         self.MC = MasterCombineProfile(LINES_TO_COMBINE= self.LINES_TO_COMBINE,limit_velocity=self.limit_velocity
                                        ,C_KMS=self.C_KMS,full_cont_profile=self.full_cont_profile,ucont_params = None,
                                        full_cont_profile_NONE = self.full_cont_profile_NONE,n_broad=n_broad,n_narrow=n_narrow)
         
+       
        # self.MSR = MoldelSpectraReconstruction(self, jit_compile=True)# <-- this should go with the sampler to be able of run it in one run
         
     def calculate_sheap_products_sampled(self,idx,samples,combine=True,extra_products=False,**kwargs):
         #full_samples -> samples
         #d->luminosity_distance?
-        wi,mi,samples,luminosity_distance = self.spectra[idx,0,:],self.mask[idx,:],samples,self.d[idx]
+        wi,mi,samples,luminosity_distance = self.spectra[idx,0,:],self.mask[idx,:],samples,0
           
         products = extract_basic_params_sampled(sheapmodel=self.sheapmodel,wavelength=wi,mask=mi,samples=samples,continuum_idx_all=self.full_cont_idx,cont_profile_all = self.full_cont_profile,
                                                     cont_profile=self.cont_profile,luminosity_distance=luminosity_distance,BOL_CORRECTIONS =self.BOL_CORRECTIONS,C_KMS= self.C_KMS,wavelength_grid=self.wavelength_grid)
@@ -126,12 +128,24 @@ class SheaProducts:
         if combine:
             full_cont_params = samples[:,self.full_cont_idx]
             all_params = self.MC.combine_both(products["basic_params"],luminosity_distance,full_cont_params) #<-
+            print(all_params)
             products= {**all_params,**products}
         # if extra_products:
         #     products = self._get_extraparams(products)
         return products
     
     def _from_any(self, src: object) -> None:
+        if (src.__class__.__name__ == "Sheapectral") or (src.__class__.__name__ == "NSheapectral"):
+            model = src.fitting_class.model
+            spectra = src.spectra
+            src = src.result
+            src.model = model 
+            src.spectra = spectra
+            src.method = "single"
+        
+        else:
+            src = src
+
         for name in self._BASE_REQUIRED:
             setattr(self, name, getattr(src, name, None))
 
@@ -147,25 +161,30 @@ class SheaProducts:
         if missing:
             raise ValueError(f"SheaProducts is missing required fields: {missing}")
     
-    def calculate_sheap_products(self,combine=True,extra_products=True,**kwargs):
-        "this will be deprecated"
-        params = jnp.asarray(self.sheapmodel.params, dtype=jnp.float32)
-        uncertainty_params = jnp.asarray(self.sheapmodel.uncertainty_params, dtype=jnp.float32)
-        spectra = jnp.asarray(self.spectra, dtype=jnp.float32)
+    # def calculate_sheap_products(self,combine=True,extra_products=True,**kwargs):
+    #     "this will be deprecated"
+    #     params = jnp.asarray(self.sheapmodel.params, dtype=jnp.float32)
+    #     uncertainty_params = jnp.asarray(self.sheapmodel.uncertainty_params, dtype=jnp.float32)
+    #     spectra = jnp.asarray(self.spectra, dtype=jnp.float32)
         
-        full_cont_profile = make_fused_profiles(np.concatenate([self.by_region[key].profile_functions for key in self.by_region.keys() if key in ["fe", "continuum", "host","balmer"]])) # <- ?
+    #     full_cont_profile = make_fused_profiles(np.concatenate([self.by_region[key].profile_functions for key in self.by_region.keys() if key in ["fe", "continuum", "host","balmer"]])) # <- ?
         
-        products = extract_basic_params_single(spectra,self.mask,params,uncertainty_params,continuum_idx_all=self.full_cont_idx,
-                                               luminosity_distance=self.d,sheapmodel=self.sheapmodel,cont_profile_all= full_cont_profile,
-                                                BOL_CORRECTIONS =self.BOL_CORRECTIONS,C_KMS= self.C_KMS,wavelength_grid=self.wavelength_grid)
-        if combine:
-            full_cont_params = params[:,self.full_cont_idx] # <-jeje
-            self.MC.ucont_params = uncertainty_params[:,self.full_cont_idx] # <-jeje
-            self.MC.full_cont_profile = full_cont_profile
-            all_params = self.MC.combine_both(products["basic_params"],self.d,full_cont_params) #<-
-            #print(all_params)
-            products= {**all_params,**products}
-        if extra_products:
-            products = self._get_extraparams(products)
-        #print(products)
-        return products
+    #     products = extract_basic_params_single(spectra,self.mask,params,uncertainty_params,continuum_idx_all=self.full_cont_idx,
+    #                                            luminosity_distance=self.d,sheapmodel=self.sheapmodel,cont_profile_all= full_cont_profile,
+    #                                             BOL_CORRECTIONS =self.BOL_CORRECTIONS,C_KMS= self.C_KMS,wavelength_grid=self.wavelength_grid)
+        
+    #     print(self.lines_broad)
+    #     if ("mgii" in L.lower() for L in self.lines_broad):
+    #         print("mgii")
+        
+    #     if combine:
+    #         full_cont_params = params[:,self.full_cont_idx] # <-jeje
+    #         self.MC.ucont_params = uncertainty_params[:,self.full_cont_idx] # <-jeje
+    #         self.MC.full_cont_profile = full_cont_profile
+    #         all_params = self.MC.combine_both(products["basic_params"],self.d,full_cont_params) #<-
+    #         #print(all_params)
+    #         products= {**all_params,**products}
+    #     if extra_products:
+    #         products = self._get_extraparams(products)
+    #     #print(products)
+    #     return products
