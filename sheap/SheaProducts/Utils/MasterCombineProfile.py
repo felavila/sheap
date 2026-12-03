@@ -195,7 +195,9 @@ def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_
 		eqw       = jnp.trapezoid(model_sum / cont_safe, wave, axis=1) 
 	#,"luminosity":np.atleast_2d(luminosity).T
 	combined = {"component":components,"flux":np.atleast_2d(flux).T,"sigma_kms":np.atleast_2d(sigma_kms).T
-			 ,"fwhm_kms":np.atleast_2d(fwhm_kms).T,"eqw":np.atleast_2d(eqw).T} #more to add?
+			 ,"fwhm_kms":np.atleast_2d(fwhm_kms).T,"eqw":np.atleast_2d(eqw).T
+			 #,"line_params":line_params
+			 } #more to add?
 	
 	return combined 
 
@@ -240,6 +242,8 @@ def combine_kinematic(basic_params,line, limit_velocity: float, C_KMS: float,ful
 		eqw_c = jnp.zeros_like(flux_c)
 
 	return {"component": components,"flux":np.atleast_2d(flux_c),"fwhm":np.atleast_2d(fwhm_A),"fwhm_kms":np.atleast_2d(fwhm_c),
-		 "center":np.atleast_2d(mu_c),"amplitude":np.atleast_2d(amp_c),"eqw":np.atleast_2d(eqw_c)}
+		 "center":np.atleast_2d(mu_c),"amplitude":np.atleast_2d(amp_c),"eqw":np.atleast_2d(eqw_c)
+		 #,"line_params":[fwhm_c, amp_c, mu_c]
+		 }
 	
 #cont_c = cont_group(mu_c, cont_params)

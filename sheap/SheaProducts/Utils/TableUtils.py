@@ -10,7 +10,7 @@ from sheap.SheaProducts.Utils.ExtractExtraParams import process_luminosity,proce
 
 def _extract_extra_params(n_obj, obj_name, available_extra_params, values, low=0.16, high=0.84,):
     rows = []
-
+    #print(available_extra_params)
     def _pick_indexed_value(arr_like, idx, n_expected, default=None):
         """
         Pick one value from metadata like component/combined.
@@ -189,15 +189,18 @@ def _extract_basic_params(n_obj, obj_name, available_basic_params, values, low=0
             meta = {}
             quantities = {}
             for key, val in inner_line_region.items():
-
+                
                 if isinstance(val, Mapping) and "median" in val:
                     quantities[key] = ("stats_dict", val)
 
                 elif isinstance(val, (np.ndarray, list, tuple)):
-                    arr = np.asarray(val)
-
-                    if (arr.size > 0 and np.issubdtype(arr.dtype, np.number) and key not in ["component", "lines"]
-                    ):
+                    try:
+                        arr = np.asarray(val)
+                    except:
+                        #print(key,val)
+                        arr = np.asarray(val, dtype=object)
+                    
+                    if (arr.size > 0 and np.issubdtype(arr.dtype, np.number) and key not in ["component", "lines"]):
                         quantities[key] = ("samples", arr)
                     else:
                         meta[key] = val
@@ -206,10 +209,13 @@ def _extract_basic_params(n_obj, obj_name, available_basic_params, values, low=0
                     meta[key] = val
 
             lines = np.asarray(meta.get("lines"))
-            components = np.asarray(meta.get("component"))
-
+            try:
+                components = np.asarray(meta.get("component"))
+            except:
+                #print(key,val,"sad")
+                components = np.asarray(meta.get("component"), dtype=object)
+            
             n_lines = len(lines)
-
             for quantity_name, (qkind, payload) in quantities.items():
                 if quantity_name==["shape_params"]:
                     #we will drope this for now 
@@ -720,4 +726,5 @@ def combine_table_result(df_chi, df_cont, df_basic, df_extra, coords=None, merge
             continue
 
         combined_df = combined_df.merge(dataframe,on=merge_columns, how="left", validate="many_to_one", suffixes=("", suffix),)
+    combined_df = combined_df.loc[:, (combined_df != 0).any(axis=0)]
     return combined_df

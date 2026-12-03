@@ -48,19 +48,19 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
 
             line_names, components = [], []
             flux_parts, fwhm_parts = [], []
-            fwhm_kms_parts, center_parts = [], []
+            fwhm_kms_parts, center_parts,centers_og = [], [],[]
             amp_parts, eqw_parts, lum_parts = [], [], []
             shape_params_list = []
-
             region_group_by_profile = region_group.group_by("profile_name")
 
             for profile_name, prof_group in region_group_by_profile.items():
+                #print(prof_group)
                 if "_" in profile_name:
                     _, subprof = profile_name.split("_", 1)
                     profile_fn = PROFILE_LINE_FUNC_MAP[subprof]
                     batch_fwhm = make_batch_fwhm_split(subprof)
                     integrator = make_integrator(profile_fn, method="vmap")
-                    (_line_names, _components, _flux, _fwhm, _fwhm_kms,_centers, _amps, _eqw, _lum, _shapes) = _accumulate_spaf_sampled(prof_group, 
+                    (_line_names, _components, _flux, _fwhm, _fwhm_kms,_centers, _amps, _eqw, _lum, _shapes,_centers_og) = _accumulate_spaf_sampled(prof_group, 
                                                                                                                                         profile_fn, batch_fwhm, 
                                                                                                                                         integrator, cont_params_all, cont_profile_all,
                                                                                                                                         samples,distances=distances,C_KMS=C_KMS)
@@ -75,6 +75,7 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
 
                     _line_names = [l.line_name for l in prof_group.lines]
                     _components = [l.component for l in prof_group.lines]
+                    _centers_og = [l.centers for l in prof_group.lines]
                     params_by_line = params.reshape(params.shape[0], -1, profile_fn.n_params)
 
                     amps, centers, shape_params, flux, fwhm, fwhm_kms, eqw, lum_vals = _extract_sampled_profile_quantities(
@@ -93,6 +94,7 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
                 amp_parts.extend(_amps)
                 eqw_parts.extend(_eqw)
                 lum_parts.extend(_lum)
+                centers_og.extend(list(_centers_og))
                 shape_params_list.extend(_shapes)
 
             line_names = np.array(line_names)
@@ -105,9 +107,10 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
                 "amplitude": np.concatenate(amp_parts, axis=1),
                 "eqw": np.concatenate(eqw_parts, axis=1),
                 #"luminosity": np.concatenate(lum_parts, axis=1),
-                "shape_params": concat_dicts(shape_params_list),
+                #"shape_params": concat_dicts(shape_params_list),
                 "idx_by_name": {name: np.where(line_names == name)[0]  for name in np.unique(line_names)},
-                "combined": [False] * len(components)
+                "combined": [False] * len(components),
+                "rest_frame_center":np.atleast_2d(np.array(centers_og).ravel())
             }
         L_w, L_bol,F_cont = {}, {},{}
         for wave in map(float, BOL_CORRECTIONS.keys()):
@@ -123,7 +126,7 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
 def _accumulate_spaf_sampled(prof_group, profile_fn, batch_fwhm, integrator_fn, cont_params_all,cont_profile_all, samples,distances,C_KMS=DEFAULT_C_KMS):
     all_flux, all_fwhm, all_fwhm_kms = [], [], []
     all_centers, all_amps, all_eqws, all_lums = [], [], [], []
-    all_line_names, all_components, all_shape_dicts = [], [], []
+    all_line_names, all_components, all_shape_dicts,all_og_centers = [], [], [],[]
     params_names = prof_group._master_param_names
     
     for sp,idx_param in zip(prof_group.lines,prof_group.global_profile_params_index_list):
@@ -142,10 +145,12 @@ def _accumulate_spaf_sampled(prof_group, profile_fn, batch_fwhm, integrator_fn, 
         all_line_names.extend(sp.region_lines)
         all_components.extend([sp.component] * params_by_line.shape[1])
         all_shape_dicts.append({k: v for k, v in zip(profile_fn.param_names[2:], shape_params.T)})
+        all_og_centers.append(sp.center)
+        #print(sp.center)
 
     return (
         all_line_names, all_components, all_flux, all_fwhm, all_fwhm_kms,
-        all_centers, all_amps, all_eqws, all_lums, all_shape_dicts)
+        all_centers, all_amps, all_eqws, all_lums, all_shape_dicts,all_og_centers)
 
 
  

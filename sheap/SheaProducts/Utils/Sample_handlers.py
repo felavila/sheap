@@ -55,8 +55,10 @@ def concat_dicts_combine(list_of_dicts):
         if "component" not in k:
             out[k] = np.concatenate(v, axis=1)
         else:
+            #print(v)
+            v = v
             out[k] = v
-
+        #print(v)
     line_names = np.array(lines)
 
     out["lines"] = line_names

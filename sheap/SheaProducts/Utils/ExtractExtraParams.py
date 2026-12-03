@@ -115,7 +115,7 @@ def extra_params_functions(params, L_w, L_bol, estimators, C_KMS,R_Fe=None,eta =
     if sigma_all is not None:
         sigma_all = np.atleast_2d(sigma_all)
 
-    comps = np.asarray(broad_params.get("component", []))
+    comps = np.asarray(broad_params.get("component", []), dtype=object)
     
     c_cm = C_KMS * 1e5
 
@@ -129,6 +129,7 @@ def extra_params_functions(params, L_w, L_bol, estimators, C_KMS,R_Fe=None,eta =
             continue
         combined = Combined[idxs]
         comp_here = comps[idxs]
+        #print(idxs,comp_here,comps)
         if width_def == "sigma":
             if sigma_all is not None:
                 Vwidth = sigma_all[:, idxs]

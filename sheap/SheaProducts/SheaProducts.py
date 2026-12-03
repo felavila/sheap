@@ -128,7 +128,6 @@ class SheaProducts:
         if combine:
             full_cont_params = samples[:,self.full_cont_idx]
             all_params = self.MC.combine_both(products["basic_params"],luminosity_distance,full_cont_params) #<-
-            print(all_params)
             products= {**all_params,**products}
         # if extra_products:
         #     products = self._get_extraparams(products)
