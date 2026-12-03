@@ -242,6 +242,7 @@ class SheapModelBuilder:
         narrow_mode = "region",
         broad_mode = "region",
         lines2add = {},
+        lines2remove = [],
         **kwargs) -> None:
         """
         Initialize the SheapModelBuilder with region bounds and options.
@@ -303,6 +304,7 @@ class SheapModelBuilder:
         self.narrow_mode = narrow_mode
         self.broad_mode = broad_mode
         self.lines2add = lines2add
+        self.lines2remove = lines2remove
         if narrow_mode not in ["region","element"]:
             raise ValueError(f"narrow_mode: '{narrow_mode}' is not valid. " f"Available mode: ['region','element']")
         if broad_mode not in ["region","element"]:
@@ -353,7 +355,7 @@ class SheapModelBuilder:
         broad_mode =  None,
         narrow_mode =  None,
         known_tied_relations =  None,
-        lines2remove = [],
+        lines2remove = None,
         lines2add = None,
 
         ):
@@ -407,6 +409,7 @@ class SheapModelBuilder:
         known_tied_relations = get(known_tied_relations,self.known_tied_relations)
         continuum_profile = get(continuum_profile, self.continuum_profile)
         lines2add = get(lines2add,self.lines2add)
+        lines2remove = get(lines2remove,self.lines2remove)
         ##
         if isinstance(continuum_profile,dict):
             continuum_profile = [continuum_profile]

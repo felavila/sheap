@@ -15,13 +15,12 @@ import jax.numpy as jnp
 from jax import vmap,jit,jacfwd,lax
 #from uncertainties import unumpy
 
-
-
 from sheap.Utils.BasicFunctions import calc_flux,calc_luminosity
 from sheap.Utils.Constants import DEFAULT_C_KMS
 from sheap.Profiles.Utils import GaussianSum
 from sheap.SheaProducts.Utils.Sample_handlers import concat_dicts_combine
 from sheap.SheaProducts.Utils.CombineUtils import combine_fast	
+
 
 class MasterCombineProfile:
 	def __init__(self,LINES_TO_COMBINE=("Halpha", "Hbeta","MgII","CIV"), limit_velocity=150.0,C_KMS=DEFAULT_C_KMS,full_cont_profile=None,ucont_params = None
