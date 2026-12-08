@@ -69,13 +69,12 @@ def fits_reader_desi(file: str):
     flux_scale = 1e-17 #float(hdul[1].header["TUNIT2"].split(" ")[0])
     ivar_scale = 1e34#float(hdul[1].header["TUNIT3"].split(" ")[0])
     data = hdul[1].data
-    data_array = np.array([
-        data["WAVELENGTH"],
-        data["FLUX"] * flux_scale,
-        1 / np.sqrt(data["IVAR"] * ivar_scale)
-    ])
+    data_array = np.array([data["WAVELENGTH"],data["FLUX"] * flux_scale,1 / np.sqrt(data["IVAR"] * ivar_scale)])
     data_array[np.isinf(data_array)] = 1e20
-    header_array = np.array([hdul[0].header["RA"], hdul[0].header["DEC"]])
+    try:
+        header_array = np.array([hdul[0].header["RA"], hdul[0].header["DEC"]])
+    except:
+        header_array = np.array([hdul[0].header["INPUT_RA"], hdul[0].header["INPUT_DEC"]])
     return data_array, header_array
 
 def fits_reader_4most(file: str):
