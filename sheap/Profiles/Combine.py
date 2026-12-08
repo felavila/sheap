@@ -71,7 +71,9 @@ import jax.numpy as jnp
 from typing import List, Tuple, Callable
 from sheap.Profiles.Utils import with_param_names,trapz_jax
 import numpy as np 
+
 from sheap.Profiles.profiles_lines_loglambda import (gaussian_fwhm_loglambda, lorentzian_fwhm_loglambda, skewed_gaussian_loglambda, top_hat_loglambda, voigt_pseudo_loglambda, emg_fwhm_loglambda,)
+from sheap.Utils.Constants import DEFAULT_C_KMS, FWHM_TO_SIGMA
 
 PROFILE_LINE_FUNC_MAP_loglambda: Dict[str, ProfileFunc] = {"gaussian": gaussian_fwhm_loglambda, "lorentzian": lorentzian_fwhm_loglambda,"skewed_gaussian": skewed_gaussian_loglambda,
     "top_hat": top_hat_loglambda, "voigt_pseudo": voigt_pseudo_loglambda, "emg": emg_fwhm_loglambda,}
@@ -208,10 +210,6 @@ def SPAF_loglambda(centers: list[float],amplitude_rules: list[tuple[int, float, 
         shared_vals = params[n_free:]
 
         total = jnp.zeros_like(x_lambda, dtype=dtype,)
-        # --------------------------------------------------------
-        # Sum all physical lines
-        # --------------------------------------------------------
-
         for (line_idx, coef, free_idx,) in rules:
 
             amp_line = (jnp.asarray(coef,dtype=dtype,)* amps_linear[free_idx])
@@ -385,3 +383,234 @@ def SPAF_loglambda(centers: list[float],amplitude_rules: list[tuple[int, float, 
 
     return G
 
+
+
+def bal_profile(centers, amplitude_rules, covered_profiles, profile_name="BAL", velocity_mode="loglambda",C_KMS = DEFAULT_C_KMS):
+    """
+    Gaussian optical-depth BAL profile with partial covering.
+
+    Parameters
+    ----------
+    centers : list[float]
+        Rest-frame wavelengths of the transitions.
+
+    amplitude_rules : list[tuple]
+        (line_idx, coefficient, free_tau_idx)
+
+    covered_profiles : list[int]
+        Indices of additive profiles affected by absorption.
+
+    profile_name : str
+        Identifier of the BAL component.
+
+    velocity_mode : str
+        'loglambda' or 'classical'.
+
+    Returns
+    -------
+    G : callable
+        Multiplicative transmission profile.
+    """
+
+    centers_np = np.asarray(centers, dtype=np.float64)
+
+    if (
+        centers_np.ndim != 1
+        or centers_np.size == 0
+        or not np.all(np.isfinite(centers_np))
+        or np.any(centers_np <= 0)
+    ):
+        raise ValueError("Invalid transition centers.")
+
+    if velocity_mode not in ("loglambda", "classical"):
+        raise ValueError("Invalid velocity_mode.")
+
+    # ========================================================
+    # Normalize optical-depth amplitude rules
+    # ========================================================
+
+    amplitude_rules = tuple(amplitude_rules)
+
+    if not amplitude_rules:
+        raise ValueError("At least one amplitude rule is required.")
+
+    free_indices = sorted({
+        int(rule[2]) for rule in amplitude_rules
+    })
+
+    idx_map = {
+        original: new
+        for new, original in enumerate(free_indices)
+    }
+
+    rules = tuple(
+        (
+            int(line_idx),
+            float(coef),
+            idx_map[int(free_idx)],
+        )
+        for line_idx, coef, free_idx in amplitude_rules
+    )
+
+    for line_idx, coef, _ in rules:
+        if not 0 <= line_idx < len(centers_np):
+            raise ValueError("Invalid transition index.")
+        if not np.isfinite(coef) or coef < 0:
+            raise ValueError(
+                "Optical-depth coefficients must be nonnegative."
+            )
+
+    n_free = len(free_indices)
+
+    # ========================================================
+    # Parameter metadata
+    # ========================================================
+
+    param_names = [
+        f"tau0_{i}" for i in range(n_free)
+    ] + [
+        "v_kms",
+        "log_fwhm_kms",
+        "covering_fraction",
+    ]
+
+    # Conservatively treat all BAL parameters as nonlinear.
+    linear_mask = [False] * len(param_names)
+
+    # ========================================================
+    # Shared JAX / NumPy implementation
+    # ========================================================
+
+    def _optical_depth(x, params, xp):
+
+        x = xp.asarray(x)
+
+        centers = xp.asarray(
+            centers_np, dtype=x.dtype
+        )
+
+        params = xp.asarray(
+            params, dtype=x.dtype
+        )
+
+        amplitudes = params[:n_free]
+
+        v0 = params[n_free]
+
+        # SHEAP logarithmic FWHM convention
+        log_fwhm_kms = params[n_free + 1]
+
+        fwhm_kms = 10.0 ** log_fwhm_kms
+
+        sigma = fwhm_kms / 2.354820045
+
+        tau = xp.zeros_like(x)
+
+        for line_idx, coef, free_idx in rules:
+
+            lambda0 = centers[line_idx]
+
+            if velocity_mode == "loglambda":
+
+                velocity = C_KMS * xp.log(
+                    x / lambda0
+                )
+
+            else:
+
+                velocity = C_KMS * (
+                    x / lambda0 - 1.0
+                )
+
+            tau_line = (
+                coef
+                * amplitudes[free_idx]
+                * xp.exp(
+                    -0.5 * ((velocity - v0) / sigma)**2
+                )
+            )
+
+            tau = tau + tau_line
+
+        return tau
+
+    def _transmission(x, params, xp):
+
+        tau = _optical_depth(x, params, xp)
+
+        covering = params[-1]
+
+        return 1.0 + covering * xp.expm1(-tau)
+
+    # ========================================================
+    # JAX backend
+    # ========================================================
+
+    @with_param_names(
+        param_names,
+        linear_param_mask=linear_mask,
+        profile_name=profile_name,
+    )
+    def G(x, params):
+        x = jnp.asarray(x)
+        params = jnp.asarray(params)
+
+        return _transmission(x, params, jnp)
+
+    def optical_depth(x, params):
+        return _optical_depth(x, params, jnp)
+
+    # ========================================================
+    # NumPy backend
+    # ========================================================
+
+    def numpy_model(x, params):
+        x = np.asarray(x, dtype=np.float64)
+        params = np.asarray(params, dtype=np.float64)
+
+        return _transmission(x, params, np)
+
+    def numpy_optical_depth(x, params):
+        x = np.asarray(x, dtype=np.float64)
+        params = np.asarray(params, dtype=np.float64)
+
+        return _optical_depth(x, params, np)
+
+    # ========================================================
+    # Attach metadata
+    # ========================================================
+
+    G.operation = "multiplicative"
+
+    G.covered_profiles = tuple(sorted({int(i) for i in covered_profiles}))
+
+    G.centers = tuple(centers_np)
+    G.amplitude_rules = rules
+    G.n_free_amplitudes = n_free
+
+    G.numpy_model = numpy_model
+
+    G.optical_depth = optical_depth
+    G.numpy_optical_depth = numpy_optical_depth
+
+    G.velocity_mode = velocity_mode
+
+    # # Initial physical values
+    # G.initial_params = np.asarray(
+    #     [1.0] * n_free
+    #     + [-5000.0, 2000.0, 0.8],
+    #     dtype=np.float64,
+    # )
+
+    # # Physical parameter constraints
+    # G.constraints = np.asarray(
+    #     [[0.0, 20.0]] * n_free
+    #     + [
+    #         [-30000.0, -100.0],
+    #         [100.0, 15000.0],
+    #         [0.0, 1.0],
+    #     ],
+    #     dtype=np.float64,
+    # )
+
+    return G

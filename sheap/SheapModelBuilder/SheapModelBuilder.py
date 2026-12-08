@@ -781,6 +781,10 @@ class SheapModelBuilder:
                 new_region_list.extend(group_lines(values.lines,key,mode=broad_mode,known_tied_relations=known_tied_relations,profile="SPAF"))
             elif key in ["narrow"]:
                     new_region_list.extend(group_lines(values.lines,key,mode=narrow_mode,known_tied_relations=known_tied_relations,profile="SPAF"))
+            elif key in ["bal"]:
+                new_region_list.extend(group_lines(values.lines,key,mode="region",known_tied_relations=known_tied_relations,profile="bal"))
+
+        
         return SheapModel(new_region_list)
 
 

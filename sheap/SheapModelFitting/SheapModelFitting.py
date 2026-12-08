@@ -537,6 +537,12 @@ class SheapModelFitting:
                 profile_fn = host_dict["model"]
                 self.host_info = host_dict["host_info"] 
             #here maybe could be good option
+            elif sp.profile == "bal":
+                #print("??")
+                #print(profile,sp)
+                #print(PROFILE_FUNC_MAP.keys())
+                profile_fn = PROFILE_FUNC_MAP[sp.profile](sp.center,sp.amplitude_relations,[])
+            
             elif sp.profile == "template":
                 if sp.line_name == "balmerhighorder":
                     region_name = sp.line_name

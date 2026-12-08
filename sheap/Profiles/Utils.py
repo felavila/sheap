@@ -127,39 +127,7 @@ def with_param_names(
     return decorator
 
 
-# def make_fused_profiles(funcs):
-#     """
-#     Fuse multiple profile functions into a single callable.
-#     #TODO when we make a fused profile it lose the info about the n_params and the names (this can be repetead so are not trustworthy) we can add at least the n param to the combine ones.
-#     Parameters
-#     ----------
-#     funcs : list of callables
-#         Each function must have a `.n_params` attribute
-#         and a signature `(x, params)`.
-
-#     Returns
-#     -------
-#     fused_profile : callable
-#         A function that evaluates the sum of all profiles given
-#         a single concatenated parameter vector.
-#     """
-#     n_params = [f.n_params for f in funcs]
-#     param_splits = np.cumsum([0] + n_params)  # [0, 3, 6, ...]
-#     def fused_profile(x, all_args):
-#         result = 0.0
-#         for i, f in enumerate(funcs):
-#             fargs = all_args[param_splits[i]:param_splits[i+1]]
-#             result = result + f(x, fargs)
-#         return result
-#     return fused_profile
-
-# def make_g(list):
-#     amplitudes, centers = list.amplitude, list.center
-#     return PROFILE_FUNC_MAP["Gsum_model"](centers, amplitudes)
-#here add the function to reconstruct sum_gaussian_amplitude_free 
-
-
-def make_fused_profiles(funcs):
+def _make_fused_profiles(funcs):
     """
     Fuse multiple profile functions into a single callable while preserving
     parameter metadata, including which parameters are linear.
@@ -175,35 +143,24 @@ def make_fused_profiles(funcs):
     fused_linear_mask = []
 
     for i, f in enumerate(funcs):
-        names = list(
-            getattr(f, "param_names", [f"p{i}_{k}" for k in range(f.n_params)])
-        )
-        linear_mask = list(
-            getattr(f, "linear_param_mask", [False] * f.n_params)
-        )
+        names = list(getattr(f, "param_names", [f"p{i}_{k}" for k in range(f.n_params)]))
+        linear_mask = list(getattr(f, "linear_param_mask", [False] * f.n_params))
 
         if len(names) != f.n_params:
             raise ValueError(
-                f"Function {i} has inconsistent param_names length."
-            )
+                f"Function {i} has inconsistent param_names length.")
+        
         if len(linear_mask) != f.n_params:
-            raise ValueError(
-                f"Function {i} has inconsistent linear_param_mask length."
-            )
+            raise ValueError(f"Function {i} has inconsistent linear_param_mask length.")
 
         fused_param_names.extend(names)
         fused_linear_mask.extend(linear_mask)
 
     # JAX implementation
-    @with_param_names(
-        fused_param_names,
-        linear_param_mask=fused_linear_mask,)
+    @with_param_names(fused_param_names, linear_param_mask=fused_linear_mask,)
     def fused_profile(x, all_args):
         all_args = jnp.asarray(all_args)
-        result = jnp.array(
-            0.0,
-            dtype=x.dtype if hasattr(x, "dtype") else jnp.float32
-        )
+        result = jnp.array(0.0, dtype=x.dtype if hasattr(x, "dtype") else jnp.float32)
 
         for i, f in enumerate(funcs):
             fargs = all_args[param_splits[i]:param_splits[i + 1]]
@@ -216,10 +173,7 @@ def make_fused_profiles(funcs):
         x = np.asarray(x)
         all_args = np.asarray(all_args)
 
-        result = np.array(
-            0.0,
-            dtype=x.dtype if np.issubdtype(x.dtype, np.floating) else np.float64
-        )
+        result = np.array(0.0,dtype=x.dtype if np.issubdtype(x.dtype, np.floating) else np.float64)
 
         for i, f in enumerate(funcs):
             fargs = all_args[param_splits[i]:param_splits[i + 1]]
@@ -232,7 +186,647 @@ def make_fused_profiles(funcs):
     fused_profile.sub_funcs = tuple(funcs)
     fused_profile.numpy_model = numpy_model
 
+    fused_profile.intrinsic_model = None
+    
+    fused_profile.numpy_intrinsic_model = None
+    
+        # Absorption model
+    fused_profile.absorption_model = None
+    
+    fused_profile.numpy_absorption_model = None
+    
+    
     return fused_profile
+
+
+def make_fused_profiles(funcs):
+    """
+    Fuse multiple additive and multiplicative profile functions
+    into a single callable while preserving parameter metadata.
+
+    BAL coverage convention
+    -----------------------
+    covered_profiles = []
+        Absorb all additive profiles.
+
+    covered_profiles = [0, 2, ...]
+        Absorb only the selected additive profiles.
+
+    Available models
+    ----------------
+    fused_profile(x, params)
+    fused_profile.numpy_model(x, params)
+
+    fused_profile.intrinsic_model(x, params)
+    fused_profile.numpy_intrinsic_model(x, params)
+
+    fused_profile.absorption_model(x, params)
+    fused_profile.numpy_absorption_model(x, params)
+
+    Available design builders
+    -------------------------
+    fused_profile.design_builder(x, params)
+    fused_profile.numpy_design_builder(x, params)
+
+    fused_profile.intrinsic_design_builder(x, params)
+    fused_profile.numpy_intrinsic_design_builder(x, params)
+    """
+
+    funcs = tuple(funcs)
+
+    n_params = [f.n_params for f in funcs]
+    param_splits = np.cumsum([0] + n_params)
+
+    fused_param_names = []
+    fused_linear_mask = []
+
+    additive_indices = []
+    multiplicative_indices = []
+
+    # ============================================================
+    # Parameter metadata and profile classification
+    # ============================================================
+
+    for i, f in enumerate(funcs):
+
+        names = list(
+            getattr(
+                f,
+                "param_names",
+                [f"p{i}_{k}" for k in range(f.n_params)],
+            )
+        )
+
+        linear_mask = list(
+            getattr(
+                f,
+                "linear_param_mask",
+                [False] * f.n_params,
+            )
+        )
+
+        if len(names) != f.n_params:
+            raise ValueError(
+                f"Function {i} has inconsistent "
+                "param_names length."
+            )
+
+        if len(linear_mask) != f.n_params:
+            raise ValueError(
+                f"Function {i} has inconsistent "
+                "linear_param_mask length."
+            )
+
+        operation = getattr(f, "operation", "additive")
+
+        if operation == "additive":
+
+            additive_indices.append(i)
+
+        elif operation == "multiplicative":
+
+            multiplicative_indices.append(i)
+
+            # Multiplicative parameters are treated as nonlinear
+            # to preserve separability of emission amplitudes.
+            linear_mask = [False] * f.n_params
+
+        else:
+
+            raise ValueError(
+                f"Unknown operation '{operation}' "
+                f"for profile {i}."
+            )
+
+        fused_param_names.extend(names)
+        fused_linear_mask.extend(linear_mask)
+
+    additive_indices = tuple(additive_indices)
+
+    multiplicative_indices = tuple(
+        multiplicative_indices
+    )
+
+    has_bal = bool(multiplicative_indices)
+
+    # ============================================================
+    # Build BAL absorption mapping
+    # ============================================================
+
+    absorption_map = {
+        i: [] for i in additive_indices
+    }
+
+    for bal_idx in multiplicative_indices:
+
+        bal = funcs[bal_idx]
+
+        targets = getattr(
+            bal,
+            "covered_profiles",
+            (),
+        )
+
+        # --------------------------------------------------------
+        # Empty covered_profiles means ALL additive profiles.
+        # --------------------------------------------------------
+
+        if targets is None or len(targets) == 0:
+
+            targets = additive_indices
+
+        for target_idx in targets:
+
+            target_idx = int(target_idx)
+
+            if target_idx not in absorption_map:
+
+                raise ValueError(
+                    f"Multiplicative profile {bal_idx} "
+                    f"targets invalid additive profile "
+                    f"{target_idx}."
+                )
+
+            if bal_idx not in absorption_map[target_idx]:
+
+                absorption_map[target_idx].append(
+                    bal_idx
+                )
+
+    absorption_map = {
+        i: tuple(indices)
+        for i, indices in absorption_map.items()
+    }
+
+    # ============================================================
+    # Parameter slicing
+    # ============================================================
+
+    def get_params(all_args, i):
+
+        return all_args[
+            param_splits[i]:param_splits[i + 1]
+        ]
+
+    # ============================================================
+    # Select backend
+    # ============================================================
+
+    def get_function(f, use_numpy):
+
+        if use_numpy:
+
+            fn = getattr(f, "numpy_model", None)
+
+            if not callable(fn):
+
+                raise NotImplementedError(
+                    f"Profile "
+                    f"'{getattr(f, 'profile_name', 'unknown')}' "
+                    "does not expose numpy_model."
+                )
+
+            return fn
+
+        return f
+
+    # ============================================================
+    # Calculate BAL transmissions
+    # ============================================================
+
+    def get_transmissions(x, all_args, use_numpy):
+
+        transmissions = {}
+
+        for i in multiplicative_indices:
+
+            fn = get_function(
+                funcs[i],
+                use_numpy,
+            )
+
+            transmissions[i] = fn(
+                x,
+                get_params(all_args, i),
+            )
+
+        return transmissions
+
+    # ============================================================
+    # Shared evaluation engine
+    # ============================================================
+
+    def _evaluate(
+        x,
+        all_args,
+        xp,
+        use_numpy=False,
+        apply_bal=True,
+    ):
+
+        x = xp.asarray(x)
+        all_args = xp.asarray(all_args)
+
+        result = xp.zeros_like(x)
+
+        # --------------------------------------------------------
+        # Original additive-only model.
+        # Also used for intrinsic reconstruction.
+        # --------------------------------------------------------
+
+        if not has_bal or not apply_bal:
+
+            for i in additive_indices:
+
+                fn = get_function(
+                    funcs[i],
+                    use_numpy,
+                )
+
+                result = result + fn(
+                    x,
+                    get_params(all_args, i),
+                )
+
+            return result
+
+        # --------------------------------------------------------
+        # Evaluate each BAL transmission only once.
+        # --------------------------------------------------------
+
+        transmissions = get_transmissions(
+            x,
+            all_args,
+            use_numpy,
+        )
+
+        # --------------------------------------------------------
+        # Evaluate additive profiles and apply absorption.
+        # --------------------------------------------------------
+
+        for i in additive_indices:
+
+            fn = get_function(
+                funcs[i],
+                use_numpy,
+            )
+
+            flux = fn(
+                x,
+                get_params(all_args, i),
+            )
+
+            for bal_idx in absorption_map[i]:
+
+                flux = flux * transmissions[bal_idx]
+
+            result = result + flux
+
+        return result
+
+    # ============================================================
+    # JAX model
+    # ============================================================
+
+    @with_param_names(
+        fused_param_names,
+        linear_param_mask=fused_linear_mask,
+    )
+    def fused_profile(x, all_args):
+
+        return _evaluate(
+            x,
+            all_args,
+            xp=jnp,
+            use_numpy=False,
+            apply_bal=True,
+        )
+
+    # ============================================================
+    # NumPy model
+    # ============================================================
+
+    def numpy_model(x, all_args):
+
+        return _evaluate(
+            x,
+            all_args,
+            xp=np,
+            use_numpy=True,
+            apply_bal=True,
+        )
+
+    # ============================================================
+    # Intrinsic reconstruction without BALs
+    # ============================================================
+
+    def intrinsic_model(x, all_args):
+
+        return _evaluate(
+            x,
+            all_args,
+            xp=jnp,
+            use_numpy=False,
+            apply_bal=False,
+        )
+
+    def numpy_intrinsic_model(x, all_args):
+
+        return _evaluate(
+            x,
+            all_args,
+            xp=np,
+            use_numpy=True,
+            apply_bal=False,
+        )
+
+    # ============================================================
+    # Absorption flux reconstruction
+    # ============================================================
+
+    def absorption_model(x, all_args):
+
+        return (
+            intrinsic_model(x, all_args)
+            - fused_profile(x, all_args)
+        )
+
+    def numpy_absorption_model(x, all_args):
+
+        return (
+            numpy_intrinsic_model(x, all_args)
+            - numpy_model(x, all_args)
+        )
+
+    # ============================================================
+    # Shared design matrix builder
+    # ============================================================
+
+    def _design_builder(
+        x,
+        all_args,
+        xp,
+        use_numpy=False,
+        apply_bal=True,
+    ):
+
+        x = xp.asarray(x)
+        all_args = xp.asarray(all_args)
+
+        offset = xp.zeros_like(x)
+
+        columns_list = []
+
+        transmissions = {}
+
+        if has_bal and apply_bal:
+
+            transmissions = get_transmissions(
+                x,
+                all_args,
+                use_numpy,
+            )
+
+        # --------------------------------------------------------
+        # Build each additive profile's design matrix.
+        # --------------------------------------------------------
+
+        for i in additive_indices:
+
+            f = funcs[i]
+
+            local_params = get_params(
+                all_args,
+                i,
+            )
+
+            builder_name = (
+                "numpy_design_builder"
+                if use_numpy
+                else "design_builder"
+            )
+
+            builder = getattr(
+                f,
+                builder_name,
+                None,
+            )
+
+            local_linear_mask = getattr(
+                f,
+                "linear_param_mask",
+                [False] * f.n_params,
+            )
+
+            n_linear = sum(local_linear_mask)
+
+            # ----------------------------------------------------
+            # Profile exposes a direct design builder.
+            # ----------------------------------------------------
+
+            if callable(builder):
+
+                offset_i, columns_i = builder(
+                    x,
+                    local_params,
+                )
+
+            # ----------------------------------------------------
+            # Entirely nonlinear additive profile.
+            # ----------------------------------------------------
+
+            elif n_linear == 0:
+
+                fn = get_function(
+                    f,
+                    use_numpy,
+                )
+
+                offset_i = fn(
+                    x,
+                    local_params,
+                )
+
+                columns_i = xp.zeros(
+                    (x.shape[0], 0),
+                    dtype=x.dtype,
+                )
+
+            else:
+
+                raise NotImplementedError(
+                    f"Profile {i} "
+                    f"'{getattr(f, 'profile_name', 'unknown')}' "
+                    f"does not expose {builder_name}."
+                )
+
+            # ----------------------------------------------------
+            # Validate design matrix dimensions.
+            # ----------------------------------------------------
+
+            if columns_i.shape != (x.shape[0], n_linear):
+
+                raise ValueError(
+                    f"Profile {i} returned design matrix "
+                    f"{columns_i.shape}; expected "
+                    f"{(x.shape[0], n_linear)}."
+                )
+
+            # ----------------------------------------------------
+            # Apply BAL transmission to both offset and columns.
+            # ----------------------------------------------------
+
+            if has_bal and apply_bal:
+
+                for bal_idx in absorption_map[i]:
+
+                    T = transmissions[bal_idx]
+
+                    offset_i = offset_i * T
+
+                    columns_i = (
+                        columns_i * T[:, None]
+                    )
+
+            offset = offset + offset_i
+
+            columns_list.append(columns_i)
+
+        # --------------------------------------------------------
+        # Combine all linear columns.
+        # --------------------------------------------------------
+
+        if columns_list:
+
+            columns = xp.concatenate(
+                columns_list,
+                axis=1,
+            )
+
+        else:
+
+            columns = xp.zeros(
+                (x.shape[0], 0),
+                dtype=x.dtype,
+            )
+
+        return offset, columns
+
+    # ============================================================
+    # JAX design builder
+    # ============================================================
+
+    def design_builder(x, all_args):
+
+        return _design_builder(
+            x,
+            all_args,
+            xp=jnp,
+            use_numpy=False,
+            apply_bal=True,
+        )
+
+    # ============================================================
+    # NumPy design builder
+    # ============================================================
+
+    def numpy_design_builder(x, all_args):
+
+        return _design_builder(
+            x,
+            all_args,
+            xp=np,
+            use_numpy=True,
+            apply_bal=True,
+        )
+
+    # ============================================================
+    # Intrinsic design builders
+    # ============================================================
+
+    def intrinsic_design_builder(x, all_args):
+
+        return _design_builder(
+            x,
+            all_args,
+            xp=jnp,
+            use_numpy=False,
+            apply_bal=False,
+        )
+
+    def numpy_intrinsic_design_builder(x, all_args):
+
+        return _design_builder(
+            x,
+            all_args,
+            xp=np,
+            use_numpy=True,
+            apply_bal=False,
+        )
+
+    # ============================================================
+    # Attach metadata
+    # ============================================================
+
+    fused_profile.param_splits = tuple(
+        param_splits.tolist()
+    )
+
+    fused_profile.sub_funcs = funcs
+
+    fused_profile.additive_indices = additive_indices
+
+    fused_profile.multiplicative_indices = (
+        multiplicative_indices
+    )
+
+    fused_profile.absorption_map = absorption_map
+
+    fused_profile.has_bal = has_bal
+
+    # ============================================================
+    # Attach model backends
+    # ============================================================
+
+    fused_profile.numpy_model = numpy_model
+
+    # Intrinsic model
+    fused_profile.intrinsic_model = intrinsic_model
+
+    fused_profile.numpy_intrinsic_model = (
+        numpy_intrinsic_model
+    )
+
+    # Absorption model
+    fused_profile.absorption_model = absorption_model
+
+    fused_profile.numpy_absorption_model = (
+        numpy_absorption_model
+    )
+
+    # ============================================================
+    # Attach design builders
+    # ============================================================
+
+    fused_profile.design_builder = design_builder
+
+    fused_profile.numpy_design_builder = (
+        numpy_design_builder
+    )
+
+    fused_profile.intrinsic_design_builder = (
+        intrinsic_design_builder
+    )
+
+    fused_profile.numpy_intrinsic_design_builder = (
+        numpy_intrinsic_design_builder
+    )
+
+    return fused_profile
+
+
+
+
 
 def make_integrator(profile_fn, method="broadcast"):
     """

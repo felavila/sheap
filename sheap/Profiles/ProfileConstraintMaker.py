@@ -67,12 +67,7 @@ from sheap.Profiles.Profiles import PROFILE_FUNC_MAP,PROFILE_LINE_FUNC_MAP,PROFI
 
 #TODO vshift -> vshift_kms in all the place  fwhm -> fwhm_v_kms in where we are using it.
 
-def ProfileConstraintMaker(
-    sp: SpectralLine,
-    limits: FittingLimits,
-    subprofile: Optional[str] = None,
-    local_profile: Optional[callable] = None 
-    ) ->ProfileConstraintSet:
+def ProfileConstraintMaker(sp: SpectralLine,limits: FittingLimits, subprofile: Optional[str] = None,local_profile: Optional[callable] = None ) ->ProfileConstraintSet:
     """
     Compute initial values and bounds for the profile parameters of a spectral line.
 
@@ -360,3 +355,18 @@ def ProfileConstraintMaker(
             profile = selected_profile,
             param_names= PROFILE_FUNC_MAP.get(selected_profile).param_names,
             profile_fn = local_profile)
+
+
+    if selected_profile == "bal":
+    
+            param_names = local_profile.param_names
+            n_free = local_profile.n_free_amplitudes
+    
+            # Optical depth, velocity, log10(FWHM), covering fraction
+            init = [1.0] * n_free + [-5000.0, np.log10(limits.init_fwhm_kms), 0.8,]
+    
+            upper = [20.0] * n_free + [-100.0, np.log10(limits.upper_fwhm_kms),1.0,]
+    
+            lower = [0.0] * n_free + [-limits.vshift_kms, np.log10(limits.lower_fwhm_kms),0.0,]
+    
+            return ProfileConstraintSet(init=init, upper=upper, lower=lower, profile=selected_profile, param_names=param_names,profile_fn=local_profile,)

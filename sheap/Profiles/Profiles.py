@@ -53,7 +53,7 @@ from sheap.Profiles.profiles_lines import (gaussian_fwhm, lorentzian_fwhm, skewe
 
 from sheap.Profiles.profiles_templates import make_template_function,make_host_function
 
-from sheap.Profiles.Combine import SPAF_loglambda
+from sheap.Profiles.Combine import SPAF_loglambda,bal_profile
 from sheap.Profiles.balmercontinuum import balmercontinuum
 
 
@@ -70,7 +70,7 @@ PROFILE_CONTINUUM_FUNC_MAP: Dict[str, ProfileFunc] = {'linear': make_linear_func
 
 
 # Full profile registry (for spectral modeling)
-PROFILE_FUNC_MAP: Dict[str, ProfileFunc] = {'balmercontinuum': balmercontinuum,'template': make_template_function,'SPAF': SPAF_loglambda,"hostmiles": make_host_function} #
+PROFILE_FUNC_MAP: Dict[str, ProfileFunc] = {'balmercontinuum': balmercontinuum,'template': make_template_function,'SPAF': SPAF_loglambda,"hostmiles": make_host_function,"bal":bal_profile} #
 
 PROFILE_FUNC_MAP.update(PROFILE_LINE_FUNC_MAP)
 PROFILE_FUNC_MAP.update(PROFILE_CONTINUUM_FUNC_MAP)

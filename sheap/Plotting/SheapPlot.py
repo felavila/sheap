@@ -110,6 +110,8 @@ class SheapPlot:
         self.snr = sheap.snr
         self.chi2_red = result.chi2_red
         self.model = sheap.spectral_model.numpy_model
+        self.intrinsic_model = sheap.spectral_model.numpy_intrinsic_model
+        self.absorption_model = sheap.spectral_model.numpy_absorption_model
         self.profile_functions = [i.numpy_model for i in sheap.spectral_model.sub_funcs]
         self.profile_param_names = [i.param_names for i in sheap.spectral_model.sub_funcs]
         #self.profile_functions = [i.numpy_model for i in sheap.spectral_model.sub_funcs]
@@ -185,6 +187,10 @@ class SheapPlot:
             elif "host" in region.region.lower():
                 component_y = profile_func(x_axis, values)
                 ax1.plot(x_axis, component_y, ls=component_ls[1], zorder=3, color=colors_by_region["host"],label="Host", linewidth=3)
+            elif "bal" in region.region.lower():
+                component_y = self.intrinsic_model(x_axis, params)
+                ax1.plot(x_axis, component_y, ls=component_ls[1], zorder=3, color=colors_by_region["bal"],label="Bal", linewidth=3)
+            
             else:
                 component_y = profile_func(x_axis, values)
                 label = region.region.capitalize()
