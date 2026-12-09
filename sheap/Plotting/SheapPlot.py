@@ -83,10 +83,8 @@ class SheapPlot:
         """
         if sheap is not None:
             self._from_sheap(sheap)
-        elif fit_result is not None and spectra is not None:
-            self._from_fit_result(fit_result, spectra)
         else:
-            raise ValueError("Provide either `sheap` or (`fit_result` + `spectra`).")
+            raise ValueError("Provide either `sheap` ")
 
     def _from_sheap(self, sheap):
         self.spec = sheap.spectra
@@ -102,7 +100,7 @@ class SheapPlot:
         
         self.profile_names = result.profile_names
         self.region_list = result.region_list
-        self.xlim = result.outer_limits
+        self.xlim = sheap.modelbuild.limits
         self.mask = result.mask
         self.names = sheap.names
         self.model_keywords = result.model_keywords or {}
@@ -115,26 +113,7 @@ class SheapPlot:
         self.profile_functions = [i.numpy_model for i in sheap.spectral_model.sub_funcs]
         self.profile_param_names = [i.param_names for i in sheap.spectral_model.sub_funcs]
         #self.profile_functions = [i.numpy_model for i in sheap.spectral_model.sub_funcs]
-        
-    def _from_fit_result(self, result, spectra):
-        self.spec = spectra
-        self.scale = jnp.nanmax(spectra[:, 1, :], axis=1)
-        self.params = result.params
-        self.uncertainty_params = result.uncertainty_params
-        self.profile_params_index_list = result.profile_params_index_list
-        self.profile_functions = result.profile_functions
-        self.profile_names = result.profile_names
-        self.region_list = result.region_list
-        self.xlim = result.outer_limits
-        self.mask = result.mask
-        self.names = [str(i) for i in range(self.params.shape[0])]
-        self.model_keywords = result.model_keywords or {}
-        self.z = result.z
-        #self.snr = result.snr
-        self.chi2_red = result.chi2_red
-        #self.fe_mode = self.model_keywords.get("fe_mode")
-        #self.model = make_fused_profiles(self.profile_functions)
-
+    
     def plot(self, n, save=None, add_lines_name=False, residual=True,params=None,add_xline=None,
              flux_unit=r"$\mathrm{erg\,s^{-1}\,cm^{-2}\,\AA^{-1}}$",add_legend=True,add_extra=True, **kwargs):
         """Plot spectrum, model components, and residuals for a given index `n`."""

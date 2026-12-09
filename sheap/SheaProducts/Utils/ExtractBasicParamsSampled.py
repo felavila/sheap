@@ -28,7 +28,8 @@ from sheap.Utils.BasicFunctions import calc_fwhm_kms,calc_luminosity,calc_monoch
 #wl_i = spectra[idx_obj, 0, :]
 #mask_i = mask[idx_obj, :]
 
-def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_idx_all,cont_profile_all,cont_profile,luminosity_distance=0,BOL_CORRECTIONS =DEFAULT_BOL_CORRECTIONS,C_KMS= DEFAULT_C_KMS,wavelength_grid=jnp.linspace(0, 20_000, 20_000)):
+def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_idx_all,cont_profile_all,cont_profile,luminosity_distance=0,BOL_CORRECTIONS =DEFAULT_BOL_CORRECTIONS,C_KMS= DEFAULT_C_KMS
+                                 ,wavelength_grid=jnp.linspace(0, 20_000, 20_000),calculate_fcont=True):
         """
         Extract line quantities (flux, FWHM, center, etc.) from posterior samples.
         Designed for use with MCMC or MC draws.
@@ -78,8 +79,8 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
                     _centers_og = [l.centers for l in prof_group.lines]
                     params_by_line = params.reshape(params.shape[0], -1, profile_fn.n_params)
 
-                    amps, centers, shape_params, flux, fwhm, fwhm_kms, eqw, lum_vals = _extract_sampled_profile_quantities(
-                        integrator, batch_fwhm, params_by_line, cont_params_all, distances)
+                    amps, centers, shape_params, flux, fwhm, fwhm_kms, eqw, lum_vals = _extract_sampled_profile_quantities(integrator, batch_fwhm, params_by_line,
+                                                                                        cont_params_all, cont_profile_all,distances)
 
                     _flux, _fwhm, _fwhm_kms = [flux], [fwhm], [fwhm_kms]
                     _centers, _amps, _eqw, _lum = [centers], [amps], [eqw], [lum_vals]
@@ -113,13 +114,15 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
                 "rest_frame_center":np.atleast_2d(np.array(centers_og).ravel())
             }
         L_w, L_bol,F_cont = {}, {},{}
-        for wave in map(float, BOL_CORRECTIONS.keys()):
-            wstr = str(int(wave))
-            if (jnp.isclose(wavelength, wave, atol=2) & ~mask).any():
-                Fcont = cont_profile(jnp.array([wave]), cont_params).squeeze()
-                F_cont[wstr] = np.array(Fcont)
+        result = {"basic_params": basic_params}
+        if calculate_fcont:
+            for wave in map(float, BOL_CORRECTIONS.keys()):
+                wstr = str(int(wave))
+                if (jnp.isclose(wavelength, wave, atol=2) & ~mask).any():
+                    Fcont = cont_profile(jnp.array([wave]), cont_params).squeeze()
+                    F_cont[wstr] = np.array(Fcont)
                 
-        result = {"basic_params": basic_params,"Fcont":F_cont} #<-
+            result.update{"Fcont":F_cont} #<-
         return result
 
     

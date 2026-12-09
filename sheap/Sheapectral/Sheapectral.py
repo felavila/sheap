@@ -155,6 +155,7 @@ class Sheapectral:
 		redshift_correction: str = "pending",  # this only can be pending or done
 		vacuum2air: bool =False,
 		verbose=True,
+		spectral_path = None,
 		**kwargs,):
 		
 		"""
@@ -184,6 +185,8 @@ class Sheapectral:
 		self.extinction_correction = extinction_correction
 		self.redshift_correction = redshift_correction
 		self.wdisp = None
+		if spectra is None and spectral_path is not None:
+			spectra = self._read_spectra(spectral_path)
 		spec_arr = self._load_spectra(spectra)
 		if spec_arr.shape[1] == 4:
 			self.wdisp = spec_arr[:,3,:]
@@ -210,8 +213,9 @@ class Sheapectral:
 		self.names = (np.atleast_1d(names) if names is not None else np.arange(self.spectra.shape[0]).astype(str))
 		assert len(self.z) == self.spectra.shape[0], ("The number of redshifts and spectra must be the same. " f"Got {len(self.z)} redshifts and {self.spectra.shape[0]} spectra.")
 		if vacuum2air:
+			# this should be add to the save part and when is light save it should be put as True but when is full it should be puth as False is the only way
 			if verbose:
-				print("Moving from vacuum to air")
+				print("wavelength correction will be do it, change 'vacuum2air' to False if you want to avoid this step")
 			self.spectra = self.spectra.at[:, 0, :].set(vac_to_air(self.spectra[:, 0, :]))
 		if self.names.shape[0] !=self.spectra.shape[0]:
 			if verbose:
@@ -367,7 +371,8 @@ class Sheapectral:
 		self.spectra = self.spectra.at[:, 1, :].set(c1)
 		self.spectra = self.spectra.at[:, 2, :].set(c2)
 
-		#self.spectra = spec
+	def _read_spectra(self,path):
+		print("work in progress")
   
 	def makemodel(self,limits: tuple = None ,n_narrow: int = 1,n_broad: int = 1,group_method=True,
 					add_balmer_continuum = True ,add_balmerhighorder_continuum = True,narrow_mode = "region", broad_mode = "region",**kwargs):
@@ -395,13 +400,14 @@ class Sheapectral:
 			else:
 				kwargs["xmin"],kwargs["xmax"] = min(limits),max(limits)
 		if kwargs.get("verbose",True):
-			print(f"The restframe wavelenght limites are {kwargs["xmin"]}-{kwargs["xmax"]}")
+			print(f"The restframe wavelength limites are {kwargs["xmin"]}-{kwargs["xmax"]}")
 		if kwargs["xmin"] < 3600 and add_balmer_continuum:
 			#3000–3646
 			add_balmer_continuum = add_balmer_continuum
 		if (3700 > kwargs["xmin"] and 3910 < kwargs["xmax"]) and add_balmerhighorder_continuum:
 			#3646-3910
 			add_balmerhighorder_continuum = add_balmerhighorder_continuum
+		
 		self.modelbuild = SheapModelBuilder(n_narrow=n_narrow,n_broad=n_broad,group_method=group_method,
 										add_balmerhighorder_continuum=add_balmerhighorder_continuum, add_balmer_continuum= add_balmer_continuum,
 										narrow_mode = narrow_mode,broad_mode =broad_mode,  **kwargs)
@@ -445,6 +451,7 @@ class Sheapectral:
 		self.fitting_class = SheapModelFitting.from_builder(self.modelbuild,limits_overrides=limits_overrides,profile=profile) #until here only uses the things that it knows from modelbuild
 
 		spectra = self.spectra.astype(jnp.float32)
+		
 		if run_fit:
 			Warning(f"You selected run_fit = {run_fit}, if you want run the fit change to True")
 			self.fitting_class(spectra,list_num_steps = list_num_steps,list_learning_rate =list_learning_rate,
@@ -472,8 +479,6 @@ class Sheapectral:
 				scale=fit_output.scale,
 				params_dict=fit_output.params_dict,
 				region_list=fit_output.region_list,
-				outer_limits=fit_output.outer_limits,
-				inner_limits=fit_output.inner_limits,
 				model_keywords= fit_output.model_keywords,
 				fitting_routine = fit_output.fitting_routine,
 				constraints = fit_output.constraints.astype(jnp.float32),
@@ -610,7 +615,7 @@ class Sheapectral:
 		filepath = Path(filepath)
 		with open(filepath, "rb") as f:
 			data = pickle.load(f)
-
+		#This assumes that the wavelength is in air
 		obj = cls(
 			spectra=data["spectra"],
 			z=data["z"],
@@ -627,39 +632,41 @@ class Sheapectral:
 		if "SheapModelBuilder_kwargs" in data.keys():
 			if verbose:
 				print("Model loaded as modelbuild")
+			print(data.get("SheapModelBuilder_kwargs"))
 			data.get("SheapModelBuilder_kwargs")["verbose"] = verbose
 			obj.makemodel(**data.get("SheapModelBuilder_kwargs"))
 		#print(list(data.keys()))
 		if "paramclass_list" in data.keys():
 			if verbose:
 				print("params_class loaded")
+			#print(data.get("paramclass_list"))
 			obj.params_class = list2paramclass(data.get("paramclass_list"))
 		profile_names = data.get("profile_names", [])
 		obj.result = SheapResult(
 			params=jnp.array(data.get("params")),
-			uncertainty_params=jnp.array(data.get("uncertainty_params", jnp.zeros_like(data.get("params")))), 
+			uncertainty_params=jnp.array(data.get("uncertainty_params", jnp.zeros_like(data.get("params")))),  #this could be removed?
 			initial_params=jnp.array(data.get("initial_params")),
+			constraints = data.get('constraints'),
 			mask=jnp.array(data.get("mask")),
 			profile_functions= profile_functions_from_region_list(obj.region_list) ,
 			profile_names=profile_names,
-			loss=None,  # Not saved currently, could be added if needed
 			profile_params_index_list=data.get("profile_params_index_list"),
-			scale=data.get("scale"),  # Not saved currently, could be added if needed
 			params_dict=data.get("params_dict"),
+			loss=None,  # Not saved currently, could be added if needed
+			scale=data.get("scale"),  # Not saved currently, could be added if needed
 			region_list=obj.region_list,
-			outer_limits=data.get("outer_limits"),
-			inner_limits=data.get("inner_limits"),
 			model_keywords=data.get("model_keywords"),
 			dependencies = data.get("dependencies"),
 			source=data.get("source", "pickle"),
-			constraints = data.get('constraints'),
 			fitting_routine = data.get("fitting_routine"),
 			free_params= data.get("free_params"),
 			residuals= data.get("residuals"),
 			posterior = data.get("posterior"),
 			chi2_red = data.get("chi2_red"),
 			fitkwargs = data.get("fitkwargs"),
-			elapsed_time= data.get("elapsed_time"))
+			elapsed_time= data.get("elapsed_time"),
+			params_class = obj.params_class)
+		#also is inside the sheapmodel inside sheapresult
 		obj.spectral_model = make_fused_profiles(obj.result.profile_functions)
 		obj.plotter = SheapPlot(sheap=obj)
 		return obj
@@ -682,6 +689,8 @@ class Sheapectral:
 			"z": np.array(self.z),
 			"extinction_correction": self.extinction_correction,
 			"redshift_correction": self.redshift_correction,
+			#light save sheap should save only the paths of the files, then if the key "paths" is in the pickle run the read directly from the class 
+			#the relevant paths should be shape
 			"params": np.array(self.result.params),
 			"uncertainty_params": np.array(self.result.uncertainty_params),
 			"initial_params": np.array(self.result.initial_params),  # explicitly saved
@@ -691,14 +700,12 @@ class Sheapectral:
 			"profile_params_index_list": self.result.profile_params_index_list,
 			"profile_names": self.result.profile_names,
 			"fitting_routine": self.result.fitting_routine,
-			"outer_limits": self.result.outer_limits,
-			"inner_limits": self.result.inner_limits,
 			"model_keywords": self.result.model_keywords,
 			"source": self.result.source,
 			"scale":np.array(self.result.scale),
 			'constraints':np.array(self.result.constraints),
 			'dependencies': self.result.dependencies,
-			'residuals' : np.array(self.result.residuals),
+			'residuals' : np.array(self.result.residuals),#residuals should be calculated in the results
 			'free_params' : self.result.free_params,
 			'chi2_red' : np.array(self.result.chi2_red),
 			"posterior" : self.result.posterior,

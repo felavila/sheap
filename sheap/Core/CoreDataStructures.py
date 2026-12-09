@@ -235,6 +235,7 @@ class SheapModel:
         # update DF’s profile_name column
         self._df["profile_name"] = self.profile_names
 
+    #combined_profile -> spectral_model
     @property
     def combined_profile(self) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
         if self._combined_func is None:
@@ -552,8 +553,6 @@ class SheapResult:
     initial_params: Optional[jnp.ndarray] = None
     scale: Optional[jnp.ndarray] = None
     params_dict: Optional[Dict[str, int]] = None
-    outer_limits: Optional[List] = None
-    inner_limits: Optional[List] = None
     model_keywords: Optional[dict] = None
     source: Optional[dict] = None
     dependencies: Optional[List] = None

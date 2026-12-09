@@ -28,7 +28,7 @@ from sheap.Utils.Constants import DEFAULT_BOL_CORRECTIONS,DEFAULT_C_KMS
 
 
 
-#TODO 
+#TODO remove it
 ###########################SINGLE########################################
 def extract_basic_params_single(spectra,mask,params,uncertainty_params,continuum_idx_all,
                                 luminosity_distance,sheapmodel,cont_profile_all,

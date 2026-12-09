@@ -675,8 +675,6 @@ class SheapModelFitting:
             loss = self.loss,
             initial_params = self.initial_params,
             profile_params_index_list = self.profile_params_index_list,
-            outer_limits = self.outer_limits,
-            inner_limits = self.inner_limits,
             fitting_routine = self.fitting_routine,
             dependencies = self.dependencies,
             model_keywords= self.fitting_routine.get("model_keywords"),

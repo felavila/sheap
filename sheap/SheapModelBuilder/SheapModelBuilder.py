@@ -333,7 +333,7 @@ class SheapModelBuilder:
             print("The model will be build with all the lines in the repository")
             self.lines_to_use = self.lines_available
         self.make_region()
-        
+        self.limits = (xmin,xmax)
     def make_region(
         self,
         xmin: Optional[float] = None,
