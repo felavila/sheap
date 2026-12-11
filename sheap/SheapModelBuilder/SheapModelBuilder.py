@@ -210,6 +210,7 @@ class SheapModelBuilder:
     (("MgII2796", "MgII2803"),["center_MgII2796_component_broad","center_MgII2803_component_broad","*1"],),
     (("MgII2796", "MgII2803"),["center_MgII2796_component_narrow","center_MgII2803_component_narrow","*1"],),
     (("MgII2796", "MgII2803"),["amplitude_MgII2796_component_narrow","amplitude_MgII2803_component_narrow","*1"],),
+    (("MgII2796", "MgII2803"),["amplitude_MgII2796_component_broad","amplitude_MgII2803_component_broad","*1"],)
     ]
 
     def __init__(

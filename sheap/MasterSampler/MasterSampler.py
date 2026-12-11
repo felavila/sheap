@@ -312,7 +312,7 @@ class MasterSampler:
         self.profile_functions = result.profile_functions
         self.profile_names = result.profile_names
         self.region_list = result.region_list
-        self.xlim = result.outer_limits
+        #self.xlim = result.outer_limits
         self.mask = result.mask
         self.names = sheap.names
         self.model_keywords = result.model_keywords or {}
@@ -345,7 +345,7 @@ class MasterSampler:
         self.profile_functions = result.profile_functions
         self.profile_names = result.profile_names
         self.region_list = result.region_list
-        self.xlim = result.outer_limits
+        #self.xlim = result.outer_limits
         self.mask = result.mask
         self.names = [str(i) for i in range(self.params.shape[0])]
         self.model_keywords = result.model_keywords or {}

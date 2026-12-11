@@ -95,7 +95,7 @@ class MonteCarloSampler:
 		self.best_params = descale_amp(self.params_dict,self.params,self.scale).astype(jnp.float32) #thescaled
 
 
-	def sample_params(self, num_samples: int = 100, key_seed: int = 0, summarize=True,**kwargs) -> jnp.ndarray:
+	def _sample_params_(self, num_samples: int = 100, key_seed: int = 0, summarize=True,**kwargs) -> jnp.ndarray:
 		#This one is the official one 
 		from tqdm import tqdm
 		norm_spectra = self.norm_spectra
@@ -168,7 +168,100 @@ class MonteCarloSampler:
 			dic_posterior_params[name_i].update({"samples_phys":full_samples})
 
 		return dic_posterior_params
- 
+	
+	def sample_params(self, num_samples: int = 100, key_seed: int = 0, parallel_products=True, object_batch_size=36,
+		return_numpy=True,**kwargs, ) -> dict:
+		from sheap.SheaProducts.SheapProductscopy import SheaProducts
+		from tqdm import tqdm
+		self.SheaProducts = SheaProducts(samplerclass=self.estimator)
+		norm_spectra = self.norm_spectra
+		model = self.model
+		_minimizer = self.make_minimizer(model=model,**self.fitkwargs[-1],)
+		
+		params = jnp.tile(self.initial_params, (norm_spectra.shape[1], 1),)
+
+		key = random.PRNGKey(key_seed)
+
+		monte_params = []
+
+
+		if num_samples > 1:
+
+			print("Running Monte Carlo with JAX.,"
+				"sample over the spectra using init params")
+
+			iterator = tqdm(range(num_samples), total=num_samples,
+				desc="Sampling obj",)
+
+			for n in iterator:
+
+				key, ki = random.split(key)
+
+				norm_spectra_local = resample_spec_all(ki,norm_spectra,)
+
+				t0 = time.perf_counter()
+
+				params_m, _ = _minimizer(params, *norm_spectra_local, self.constraints,)
+
+				params_m.block_until_ready()
+
+				t1 = time.perf_counter()
+
+				monte_params.append(params_m)
+
+				iterator.set_postfix({"it_s": f"{t1 - t0:.4f}"})
+
+		else:
+
+			print("Running posterior params")
+
+			monte_params.append(
+				self.best_params
+			)
+
+		_monte_params = np.moveaxis(np.stack(monte_params),0,1,)
+
+		del monte_params
+
+
+		if parallel_products:
+
+			print("Calculating batched posterior products "
+				f"with object_batch_size={object_batch_size}")
+
+			full_samples = np.stack([np.asarray(scale_amp(self.params_dict,_monte_params[n],self.scale[n],)) for n in range(len(self.names))],axis=0,)
+
+			del _monte_params
+
+			return (self.SheaProducts.calculate_sheap_products_sampled_parallel(samples=full_samples,
+					names=self.names, object_batch_size=object_batch_size,return_numpy=return_numpy,
+					combine=True,))
+
+
+		dic_posterior_params = {}
+
+		iterator = tqdm(self.names, total=len(self.names), desc="Getting posterior-params",)
+
+		samples_func = (self.SheaProducts.calculate_sheap_products_sampled)
+
+		for n, name_i in enumerate(iterator):
+			full_samples = scale_amp(self.params_dict,_monte_params[n],
+				self.scale[n],)
+
+			products = samples_func(n,
+				full_samples,
+			)
+
+			products["samples_phys"] = full_samples
+
+			if return_numpy:
+				import jax 
+				products = jax.device_get(products)
+
+			dic_posterior_params[name_i] = products
+
+		return dic_posterior_params
+
 	def sample_params_experimental(self, num_samples: int = 100, key_seed: int = 0, summarize=True
                                 ,return_only_draws=False,frac_box_sigma=0.5, k_sigma= 0.5 ) -> jnp.ndarray:
 			#it looks like this only work for frac_box_sigma=0.02,k_sigma=0.3 limits 

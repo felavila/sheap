@@ -234,7 +234,7 @@ class Sheapectral:
 			self._apply_redshift()
 			self.redshift_correction = "done"
 
-		self.sheap_set_up()
+		self._sheap_set_up()
 		self.default_limits = (float(np.min(self.spectra[:,0,:])),float(np.max(self.spectra[:,0,:])))
 		self.snr = np.nanmean(self.spectra[:, 1, :] / self.spectra[:, 2, :], axis=1) #signal to noise
 		
@@ -343,7 +343,7 @@ class Sheapectral:
 		self.spectra = deredshift(self.spectra, self.z)
 	
 
-	def sheap_set_up(self):
+	def _sheap_set_up(self):
 		"""
 		Ensure spectra have leading object axis, record shape and NaN mask.
 
@@ -632,14 +632,11 @@ class Sheapectral:
 		if "SheapModelBuilder_kwargs" in data.keys():
 			if verbose:
 				print("Model loaded as modelbuild")
-			print(data.get("SheapModelBuilder_kwargs"))
 			data.get("SheapModelBuilder_kwargs")["verbose"] = verbose
 			obj.makemodel(**data.get("SheapModelBuilder_kwargs"))
-		#print(list(data.keys()))
 		if "paramclass_list" in data.keys():
 			if verbose:
 				print("params_class loaded")
-			#print(data.get("paramclass_list"))
 			obj.params_class = list2paramclass(data.get("paramclass_list"))
 		profile_names = data.get("profile_names", [])
 		obj.result = SheapResult(
@@ -772,18 +769,18 @@ class Sheapectral:
 		for param_index,(param_name, i) in enumerate(self.result.params_dict.items()):
 			param = float(self.result.params[n][i])
 			init_value = float(self.result.initial_params[i])
-			uncertainty = float(self.result.uncertainty_params[n][i])
+			#uncertainty = float(self.result.uncertainty_params[n][i])
 
 			if "amplitude" in param_name:
 				param /= scale
-				uncertainty /= scale
+				#uncertainty /= scale
 			elif "logamp" in param_name:
 				param -= np.log10(scale)
 				# uncertainty is usually left as-is in log-space
 
 			constraints = self.result.constraints[i]
 
-			data.append({"param_index":param_index,"param_name": param_name, "value": param, "error": uncertainty, "max_constraint": constraints[1], "init_value": init_value,"min_constraint": constraints[0],})
+			data.append({"param_index":param_index,"param_name": param_name, "value": param, "max_constraint": constraints[1], "init_value": init_value,"min_constraint": constraints[0],})
 
 		df = pd.DataFrame(data)
 

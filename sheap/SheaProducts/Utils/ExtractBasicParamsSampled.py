@@ -122,7 +122,7 @@ def extract_basic_params_sampled(sheapmodel,wavelength,mask,samples,continuum_id
                     Fcont = cont_profile(jnp.array([wave]), cont_params).squeeze()
                     F_cont[wstr] = np.array(Fcont)
                 
-            result.update{"Fcont":F_cont} #<-
+            result.update({"Fcont":F_cont}) #<-
         return result
 
     

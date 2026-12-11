@@ -54,8 +54,8 @@ __all__ = [
     "gaussian_fwhm",
     "lorentzian_fwhm",
     "skewed_gaussian",
-    "top_hat",
-    "voigt_pseudo",
+    "tophat",
+    "voigtpseudo",
 ]
 
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -135,7 +135,7 @@ def lorentzian_fwhm(x, params):
 
 #################### Exotic ##############
 @with_param_names(["amplitude", "center", "fwhm_g", "fwhm_l"])
-def voigt_pseudo(x, params):
+def voigtpseudo(x, params):
     r"""
     Pseudo-Voigt profile (weighted sum of Gaussian and Lorentzian).
 
@@ -252,7 +252,7 @@ def emg_fwhm(x, params):
 
 
 @with_param_names(["amplitude", "center", "width"])
-def top_hat(x, params):
+def tophat(x, params):
     r"""
     Rectangular (top-hat) function.
 

@@ -41,25 +41,25 @@ class MasterCombineProfile:
 		self.n_narrow = n_narrow
 		self.n_broad = n_broad
   
-	def combine_both(self,basic_params,distances,full_cont_params):
+	def combine_both(self,basic_params,full_cont_params):
 		combined = {}
 		if self.n_narrow == 1 and self.n_broad>=2:
-			combine_k = self.combine_kinematic_all(basic_params,distances,full_cont_params)
+			combine_k = self.combine_kinematic_all(basic_params,full_cont_params)
 			combined["basic_params_combined_kinematic"] = concat_dicts_combine(combine_k)
 		if self.n_broad>=2:
-			combine_c = self.combine_classical_all(basic_params,distances,full_cont_params)
+			combine_c = self.combine_classical_all(basic_params,full_cont_params)
 			combined["basic_params_combined_classical"] = concat_dicts_combine(combine_c)
 		return combined
 	
-	def combine_kinematic_all(self,basic_params,distances,full_cont_params):
+	def combine_kinematic_all(self,basic_params,full_cont_params):
 		out = []
 		for line in self.LINES_TO_COMBINE:
-			L = combine_kinematic(basic_params=basic_params,line=line,limit_velocity=self.limit_velocity,full_cont_profile=self.full_cont_profile,full_cont_params=full_cont_params,C_KMS=self.C_KMS, distances=distances, ucont_params=self.ucont_params,)	
+			L = combine_kinematic(basic_params=basic_params,line=line,limit_velocity=self.limit_velocity,full_cont_profile=self.full_cont_profile,full_cont_params=full_cont_params,C_KMS=self.C_KMS, ucont_params=self.ucont_params,)	
 			if L is not None:
 				out.append((line, L))
 		return out
 	
-	def combine_classical_all(self, basic_params, distances, full_cont_params):
+	def combine_classical_all(self, basic_params, full_cont_params):
 
 		out = []
 
@@ -105,7 +105,7 @@ class MasterCombineProfile:
  
  
 
-def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_cont_params=None,
+def combine_classical(basic_params,line,full_cont_profile=None,full_cont_params=None,
                       C_KMS=DEFAULT_C_KMS,DEFAULT_lambda_ref={"Halpha": 6564.61,  "Hbeta": 4862.68,"MgII": 2798.75,"CIV": 1549.48},ncomp=None):
 	#This method rellay in belibe in the redshift
 	#re-interpretation of https://github.com/legolason/PyQSOFit/issues/?
@@ -201,7 +201,7 @@ def combine_classical(basic_params,line,distances=0,full_cont_profile=None,full_
 	
 	return combined 
 
-def combine_kinematic(basic_params,line, limit_velocity: float, C_KMS: float,full_cont_profile=None,full_cont_params=None,distances = 0,ucont_params=None):
+def combine_kinematic(basic_params,line, limit_velocity: float, C_KMS: float,full_cont_profile=None,full_cont_params=None,ucont_params=None):
 	"""
 	continuum_func -> a function that already has the continuum params integrated
  	soon will be deprecated
