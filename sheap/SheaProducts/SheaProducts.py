@@ -120,14 +120,14 @@ class SheaProducts:
     def calculate_sheap_products_sampled(self,idx,samples,combine=True,extra_products=False,**kwargs):
         #full_samples -> samples
         #d->luminosity_distance?
-        wi,mi,samples,luminosity_distance = self.spectra[idx,0,:],self.mask[idx,:],samples,0
+        wi,mi,samples = self.spectra[idx,0,:],self.mask[idx,:],samples
           
         products = extract_basic_params_sampled(sheapmodel=self.sheapmodel,wavelength=wi,mask=mi,samples=samples,continuum_idx_all=self.full_cont_idx,cont_profile_all = self.full_cont_profile,
-                                                    cont_profile=self.cont_profile,luminosity_distance=luminosity_distance,BOL_CORRECTIONS =self.BOL_CORRECTIONS,C_KMS= self.C_KMS,wavelength_grid=self.wavelength_grid)
+                                                    cont_profile=self.cont_profile,BOL_CORRECTIONS =self.BOL_CORRECTIONS,C_KMS= self.C_KMS,wavelength_grid=self.wavelength_grid)
         
         if combine:
             full_cont_params = samples[:,self.full_cont_idx]
-            all_params = self.MC.combine_both(products["basic_params"],luminosity_distance,full_cont_params) #<-
+            all_params = self.MC.combine_both(products["basic_params"],full_cont_params) #<-
             products= {**all_params,**products}
         # if extra_products:
         #     products = self._get_extraparams(products)

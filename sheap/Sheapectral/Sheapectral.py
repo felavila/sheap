@@ -52,6 +52,7 @@ import numpy as np
 from sheap.Core import SpectralLine,SheapResult,ArrayLike
 
 from sheap.Sheapectral.Utils.SpectralSetup import pad_error_channel,ensure_sfd_data,profile_functions_from_region_list,paramclass2list,list2paramclass
+from sheap.Sheapectral.Utils.Tools import _result_panda,_quicklook,_plot_redshift_signal2noise_distribution,_plot_chi2,_plot_param_distribution
 from sheap.SheapModelFitting.SheapModelFitting import SheapModelFitting
 from sheap.SheapModelBuilder.SheapModelBuilder import SheapModelBuilder
 from sheap.SheaProducts.SheaProducts import SheaProducts
@@ -61,7 +62,6 @@ from sheap.Utils.BasicFunctions import vac_to_air
 
 
 logger = logging.getLogger(__name__)
-
 
 #WE CAN mode fast, we will stay in this 32 to go faster. 
 #TODO -> helper to given "samples_phys" params can calculate again the SheaProducts
@@ -144,18 +144,20 @@ class Sheapectral:
 	modelplot
 		Return or initialize plotting interface (SheapPlot).
 	"""
+	avalaible_instruments = ["desi","4most","sdss"]
 	def __init__(
 		self,
-		spectra: Union[str, jnp.ndarray],
+		spectra: Union[str, jnp.ndarray] = None,
 		z: Optional[Union[float, jnp.ndarray]] = None,
 		coords: Optional[jnp.ndarray] = None,
 		ebv: Optional[jnp.ndarray] = None,
 		names: Optional[list[str]] = None,
 		extinction_correction: str = "pending",  # this only can be pending or done
 		redshift_correction: str = "pending",  # this only can be pending or done
-		vacuum2air: bool =False,
+		wavelength_correction: str ="done", #the code assumes that the wavelenght is already in air
 		verbose=True,
 		spectral_path = None,
+		instrument = "None",
 		**kwargs,):
 		
 		"""
@@ -184,15 +186,20 @@ class Sheapectral:
 		self.log = logging.getLogger(self.__class__.__name__)
 		self.extinction_correction = extinction_correction
 		self.redshift_correction = redshift_correction
-		self.wdisp = None
-		if spectra is None and spectral_path is not None:
-			spectra = self._read_spectra(spectral_path)
+		self.wavelength_correction = wavelength_correction
+		self.coords = coords  # may be None – handle carefully downstream
+		if spectra is None and spectral_path is not None and instrument.lower() in self.avalaible_instruments:
+			spectra,coords = self._read_spectra(spectral_path,instrument)
+			if self.coords is None:
+				self.coords = coords
+		
 		spec_arr = self._load_spectra(spectra)
 		if spec_arr.shape[1] == 4:
 			self.wdisp = spec_arr[:,3,:]
 			spec_arr = spec_arr[:,[0,1,2],:]
-		spec_arr = pad_error_channel(spec_arr)
-		self.spectra = spec_arr#.astype(jnp.float32)#
+		self.spectra = pad_error_channel(spec_arr)
+	
+		self.wdisp = None
 		if self.wdisp is not None:
 			#Velocity scale in km/s per pixel (eq.8 of Cappellari 2017)
 			#This aprouch only is usseful for log sample spectra
@@ -203,7 +210,7 @@ class Sheapectral:
 			self.fwhm_kms = self.fwhm_lambda / self.spectra[:,0,:] * DEFAULT_C_KMS
 			# in cases without wdisp 
 			#     
-		self.coords = coords  # may be None – handle carefully downstream
+		
 		if self.coords is None:
 			if verbose:
 				print("Coords not informed the code will assume extinction_correction = done")
@@ -212,11 +219,15 @@ class Sheapectral:
 		self.z = self._prepare_z(z, self.spectra.shape[0])
 		self.names = (np.atleast_1d(names) if names is not None else np.arange(self.spectra.shape[0]).astype(str))
 		assert len(self.z) == self.spectra.shape[0], ("The number of redshifts and spectra must be the same. " f"Got {len(self.z)} redshifts and {self.spectra.shape[0]} spectra.")
-		if vacuum2air:
+		self.was_perform_the_correction = False
+		if wavelength_correction == "pending":
 			# this should be add to the save part and when is light save it should be put as True but when is full it should be puth as False is the only way
 			if verbose:
-				print("wavelength correction will be do it, change 'vacuum2air' to False if you want to avoid this step")
+				print("wavelength correction will be do it, change 'wavelength_correction' to done if you want to avoid this step")
+			self.wavelength_correction = "done"
+			self.was_perform_the_correction = True  
 			self.spectra = self.spectra.at[:, 0, :].set(vac_to_air(self.spectra[:, 0, :]))
+		
 		if self.names.shape[0] !=self.spectra.shape[0]:
 			if verbose:
 				print(f"The number of names ({len(self.names.shape[0])}) is different from the number of spectra ({self.spectra.shape[0]}) the code will use the inner names")
@@ -238,6 +249,15 @@ class Sheapectral:
 		self.default_limits = (float(np.min(self.spectra[:,0,:])),float(np.max(self.spectra[:,0,:])))
 		self.snr = np.nanmean(self.spectra[:, 1, :] / self.spectra[:, 2, :], axis=1) #signal to noise
 		
+	def _read_spectra(self,spectral_path,instrument):
+		from sheap.Utils.SpectralReaders import (parallel_reader,rebin_spectra_list,)
+		print(f"Reading {len(spectral_path)} spectra")
+		reader_function = f"fits_reader_{instrument.lower()}"
+		coords_reader, _, spectra_list = parallel_reader(spectral_path, function=reader_function,)
+		self.instrument= instrument.lower()
+		self.spectral_path = spectral_path
+
+		return spectra_list,coords_reader
 
 	def _load_spectra(self, spectra: Union[str, ArrayLike]) -> jnp.ndarray:
 		"""
@@ -371,8 +391,13 @@ class Sheapectral:
 		self.spectra = self.spectra.at[:, 1, :].set(c1)
 		self.spectra = self.spectra.at[:, 2, :].set(c2)
 
-	def _read_spectra(self,path):
-		print("work in progress")
+	def quicklook(self, idx: list, ax=None, xlim=None, ylim=None,add_text=True,figsize= (15, 5)):
+		kwargs = locals().copy()
+		kwargs.pop("self")
+		spectra,names,z = self.spectra,self.names,self.z
+		return _quicklook(spectra,names,z,**kwargs)
+
+
   
 	def makemodel(self,limits: tuple = None ,n_narrow: int = 1,n_broad: int = 1,group_method=True,
 					add_balmer_continuum = True ,add_balmerhighorder_continuum = True,narrow_mode = "region", broad_mode = "region",**kwargs):
@@ -447,7 +472,9 @@ class Sheapectral:
 		None
 		"""
 		if not hasattr(self, "modelbuild"):
-			raise RuntimeError("makemodel() must be called before fitmodel()")
+			#raise RuntimeError("makemodel() must be called before fitmodel()")
+			print("The model will be the default if you preffer other model run first makemodel()")
+			self.makemodel()
 		self.fitting_class = SheapModelFitting.from_builder(self.modelbuild,limits_overrides=limits_overrides,profile=profile) #until here only uses the things that it knows from modelbuild
 
 		spectra = self.spectra.astype(jnp.float32)
@@ -565,35 +592,6 @@ class Sheapectral:
 				f"Unknown sampling method '{sampling_method}'. "
 					"Available methods: single, pseudomontecarlo, montecarlo, mcmc.")
 	
-	def _recalculate_products(self,sampling_method=None,extra_products=False):
-		from sheap.MasterSampler.MasterSampler import MasterSampler
-		import time
-		from tqdm import tqdm
-		if hasattr(self.result, "posterior"):
-			keys = list(self.result.posterior.keys())
-			if len(keys)==1:
-				print(keys[0], "will be recalculated")
-				sampling_method = keys[0]
-			elif len(keys) >= 2:
-				self.result.posterior[sampling_method]
-			PM = MasterSampler(sheap = self)
-			PM.method = sampling_method
-			if sampling_method == "single":
-				SP = SheaProducts(samplerclass=PM,method="direct")
-				dic_posterior_params = SP.calculate_sheap_products(summarize=False,extra_products=extra_products)
-				self.result.posterior[sampling_method] = {"posterior_result": dic_posterior_params}
-			SP = SheaProducts(samplerclass=PM,method="sampled")
-			previous_producs = self.result.posterior[sampling_method]["posterior_result"]
-			names = list(previous_producs.keys())
-			iterator = tqdm(names, total=len(names), desc="Re-Getting posterior-params")
-			
-			for n, name_i in enumerate(iterator):#SP.calculate_sheap_products_sampled(n,samples,extra_products=True)
-				t0 = time.perf_counter()
-				self.result.posterior["montecarlo"]["posterior_result"][name_i].update(SP.calculate_sheap_products_sampled(n,previous_producs[name_i]["samples_phys"],extra_products=extra_products))	
-				t1 = time.perf_counter()
-				iterator.set_postfix({"it_s": f"{(t1 - t0):.4f}"})
-
-										
 	
 	@classmethod
 	def from_pickle(cls, filepath: Union[str, Path],verbose=True) -> Sheapectral:
@@ -611,18 +609,32 @@ class Sheapectral:
 			Restored object with loaded spectra and results.
 		"""
 		from sheap.Profiles.Utils import make_fused_profiles
-		
+		#print(filepath)
 		filepath = Path(filepath)
 		with open(filepath, "rb") as f:
 			data = pickle.load(f)
 		#This assumes that the wavelength is in air
-		obj = cls(
-			spectra=data["spectra"],
-			z=data["z"],
-			names=data["names"],
-			coords=data["coords"],
-			extinction_correction=data["extinction_correction"],
-			redshift_correction=data["redshift_correction"],)
+		if "spectra" in data.keys():
+			obj = cls(
+				spectra=data["spectra"],
+				z=data["z"],
+				names=data["names"],
+				coords=data["coords"],
+				extinction_correction=data["extinction_correction"],
+				redshift_correction=data["redshift_correction"],
+				wavelength_correction = data.get("wavelength_correction","done")
+			)
+		else:
+			print("Light reading mode")
+			obj = cls(z=data["z"],
+					names=data["names"],
+					extinction_correction=data["extinction_correction"],
+					redshift_correction=data["redshift_correction"],
+					wavelength_correction = data.get("wavelength_correction","done"),
+					spectral_path = data["spectral_path"],
+					instrument = data["instrument"]
+				)
+
 		
 		# small helper to read older versions -> removing it soon
 		region_list = data.get("region_list", [])
@@ -668,7 +680,7 @@ class Sheapectral:
 		obj.plotter = SheapPlot(sheap=obj)
 		return obj
 	
-	def _save(self):
+	def _save(self,save_mode):
 		"""
 		Internal: assemble a dict of object state for pickling.
 
@@ -678,46 +690,58 @@ class Sheapectral:
 			Keys/values for spectra, results, and metadata.
 		"""
 		_region_list = [i.to_dict() for i in self.result.region_list]
+		wavelength_correction = self.wavelength_correction
+		if save_mode=="classical":
+			dic_ = {
+				"spectra": np.array(self.spectra),
+				"coords": np.array(self.coords),#mmmm
+				}
+		elif save_mode=="light":
+			if self.was_perform_the_correction:
+				wavelength_correction = "pending"
+			dic_ = {"spectral_path": self.spectral_path,
+					"instrument":self.instrument,}
 
-		dic_ = {
-			"names": self.names,
-			"spectra": np.array(self.spectra),
-			"coords": np.array(self.coords),#mmmm
-			"z": np.array(self.z),
-			"extinction_correction": self.extinction_correction,
-			"redshift_correction": self.redshift_correction,
+			print("WORK IN PROGRESS")
 			#light save sheap should save only the paths of the files, then if the key "paths" is in the pickle run the read directly from the class 
 			#the relevant paths should be shape
-			"params": np.array(self.result.params),
-			"uncertainty_params": np.array(self.result.uncertainty_params),
-			"initial_params": np.array(self.result.initial_params),  # explicitly saved
-			"params_dict": self.result.params_dict,
-			"mask": np.array(self.result.mask),
-			"region_list": _region_list,
-			"profile_params_index_list": self.result.profile_params_index_list,
-			"profile_names": self.result.profile_names,
-			"fitting_routine": self.result.fitting_routine,
-			"model_keywords": self.result.model_keywords,
-			"source": self.result.source,
-			"scale":np.array(self.result.scale),
-			'constraints':np.array(self.result.constraints),
-			'dependencies': self.result.dependencies,
-			'residuals' : np.array(self.result.residuals),#residuals should be calculated in the results
-			'free_params' : self.result.free_params,
-			'chi2_red' : np.array(self.result.chi2_red),
-			"posterior" : self.result.posterior,
-			"fitkwargs":self.result.fitkwargs,
-			"elapsed_time":self.result.elapsed_time,
-			"SheapModelBuilder_kwargs":self.modelbuild.kwargs,
-			"paramclass_list": paramclass2list(self.params_class)
-		}
+		#yesoryestbs
+		dic_.update({"extinction_correction":"pending",
+					 "redshift_correction": "pending",
+					"wavelength_correction":wavelength_correction,
+					"names": self.names,					
+					"z": np.array(self.z),
+					"params": np.array(self.result.params),
+					"uncertainty_params": np.array(self.result.uncertainty_params),#tbremove
+					"initial_params": np.array(self.result.initial_params),  # explicitly saved
+					"params_dict": self.result.params_dict,
+					"mask": np.array(self.result.mask),
+					"region_list": _region_list,
+					"profile_params_index_list": self.result.profile_params_index_list,
+					"profile_names": self.result.profile_names,
+					"fitting_routine": self.result.fitting_routine,
+					"model_keywords": self.result.model_keywords,
+					"source": self.result.source,
+					"scale":np.array(self.result.scale),
+					'constraints':np.array(self.result.constraints),
+					'dependencies': self.result.dependencies,
+					'residuals' : np.array(self.result.residuals),#residuals should be calculated in the results
+					'free_params' : self.result.free_params,
+					'chi2_red' : np.array(self.result.chi2_red),
+					"posterior" : self.result.posterior,
+					"fitkwargs":self.result.fitkwargs,
+					"elapsed_time":self.result.elapsed_time,
+					"SheapModelBuilder_kwargs":self.modelbuild.kwargs,
+					"paramclass_list": paramclass2list(self.params_class),
+					#"save_mode":save_mode #
+				})
 		#print(dic_.keys())
 		estimated_size = sys.getsizeof(pickle.dumps(dic_))
 		print(f"Estimated pickle size: {estimated_size / 1024:.2f} KB")
 
 		return dic_
 
-	def save_to_pickle(self, filepath: Union[str, Path]):
+	def save_to_pickle(self, filepath: Union[str, Path],save_mode="classical"):
 		"""
 		Save the current object state to a pickle file (.pkl).
 
@@ -725,6 +749,8 @@ class Sheapectral:
 		----------
 		filepath : str or Path
 			Destination path for the pickle.
+		save_mode: str
+			can be classical or light
 
 		Returns
 		-------
@@ -732,263 +758,35 @@ class Sheapectral:
 		"""
 		filepath = Path(filepath)
 		with open(filepath, "wb") as f:
-			pickle.dump(self._save(), f)
+			pickle.dump(self._save(save_mode), f)
 	
-   
-	def result_panda(self, n: int, param_filter: str | None = None,
-				 regex: bool = False, case: bool = True) -> pd.DataFrame:
-		"""
-		#TODO update this part to be able to show the actual name of the parameter lets say line with 0,1,2,3,4 is easier for code reason but for visualitation could be messy 
-		#TODO say if the paramters are at scale or not.
-		Return a pandas DataFrame of fit parameters for a given spectrum.
 
-		Parameters
-		----------
-		n : int
-			Index of the spectrum object.
-		param_filter : str, optional
-			If provided, return only rows whose parameter name matches this
-			pattern. Uses pandas .str.contains, so it can be a substring
-			or a regex (see `regex` and `case`).
-		regex : bool, default False
-			If True, `param_filter` is interpreted as a regular expression.
-		case : bool, default True
-			If False, ignore case when matching `param_filter`.
-
-		Returns
-		-------
-		pandas.DataFrame
-			Index: parameter name.
-			Columns: ['value', 'error', 'max_constraint',
-					'init_value', 'min_constraint'].
-		"""
-		import pandas as pd 
-		data = []
-		scale = self.result.scale[n]
-
-		for param_index,(param_name, i) in enumerate(self.result.params_dict.items()):
-			param = float(self.result.params[n][i])
-			init_value = float(self.result.initial_params[i])
-			#uncertainty = float(self.result.uncertainty_params[n][i])
-
-			if "amplitude" in param_name:
-				param /= scale
-				#uncertainty /= scale
-			elif "logamp" in param_name:
-				param -= np.log10(scale)
-				# uncertainty is usually left as-is in log-space
-
-			constraints = self.result.constraints[i]
-
-			data.append({"param_index":param_index,"param_name": param_name, "value": param, "max_constraint": constraints[1], "init_value": init_value,"min_constraint": constraints[0],})
-
-		df = pd.DataFrame(data)
-
-		# Optional filtering by parameter name (now using the column)
-		if param_filter is not None:
-			mask = df["param_name"].str.contains(param_filter, case=case, regex=regex, na=False)
-			df = df[mask]
-
-		return df
+	def result_panda(self, n: int, param_filter: str | None = None, regex: bool = False, case: bool = True):
+		if not hasattr(self, "result"):
+			raise RuntimeError("self.result should exist to run this.")
+		kwargs = locals().copy()
+		kwargs.pop("self")
+		return _result_panda(self.result, **kwargs)
 
 	#Plots
-	def quicklook(self, idx: list, ax=None, xlim=None, ylim=None,add_text=True,figsize= (15, 5)):
-		"""
-		Produce a quick errorbar plot of flux vs. wavelength.
-
-		Parameters
-		----------
-		idx : int
-			Spectrum index to plot.
-		ax : matplotlib.axes.Axes, optional
-			Axes to plot into (creates new if None).
-		xlim : tuple, optional
-			X-axis limits as (xmin, xmax).
-		ylim : tuple, optional
-			Y-axis limits as (ymin, ymax).
-
-		Returns
-		-------
-		matplotlib.axes.Axes
-			The axes containing the plot.
-		"""
-		
-		import matplotlib.pyplot as plt
-		from matplotlib.ticker import FixedLocator
-
-		if ax is None:
-			fig, ax = plt.subplots(figsize=figsize)
-
-		if isinstance(idx,int):
-			idx = [idx]
-		
-		for i in idx:
-			lam, flux, err = self.spectra[i]
-			line, caplines, barlinecols = ax.errorbar(
-			lam,
-			flux,
-			yerr=err,
-			zorder=1,
-			label=self.names[i],
-			)
-
-			for barline in barlinecols:
-				barline.set_alpha(0.1)
-
-		# Default xlim and ylim if not provided
-		if xlim is None:
-			xlim = (jnp.nanmin(lam), jnp.nanmax(lam))
-		if ylim is None:
-			ylim = (0, jnp.nanmax(flux) * 1.02)
-
-		ax.set_xlim(*xlim)
-		ax.set_ylim(*ylim)
-
-		ax.set_xlabel("Rest wavelength [Å]", fontsize=25)
-		
-		flux_unit=r"$\mathrm{erg\,s^{-1}\,cm^{-2}\,\AA^{-1}}$"
-		ax.set_ylabel(f"Flux [{flux_unit}]", fontsize=25)
-		ax.tick_params(axis='both', labelsize=25)
-		ax.yaxis.offsetText.set_fontsize(25)
-		
-		# Plot ID label outside main plot area, above-left
-		if add_text:
-			if len(idx) == 1:
-				ax.text(
-					0.7,
-					1.0,
-					f"ID {self.names[idx[0]]} ({idx[0]}) \nz = {self.z[idx[0]]} ",
-					fontsize=20,
-					transform=ax.transAxes,
-					ha='left',
-					va='bottom',
-				)
-			else:
-				ax.legend(fontsize=14, frameon=False)
-		ax.yaxis.set_major_locator(FixedLocator(ax.get_yticks()))
-
-		return ax
-
 	@property
 	def plot_redshift_signal2noise_distribution(self):
-		import matplotlib.pyplot as plt
-		fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
-
-		axes[0].hist(self.z, bins=20, color="#214994", edgecolor='black', alpha=0.8)
-		axes[0].set_xlabel("Redshift (z)", fontsize=16)
-		axes[0].set_ylabel("Number of objects", fontsize=16)
-		#axes[0].set_title("Redshift Distribution", fontsize=18)
-		axes[0].tick_params(axis='both', which='major', labelsize=14)
-
-		snr = np.nanmean(self.spectra[:, 1, :] / self.spectra[:, 2, :], axis=1)
-		axes[1].hist(snr, bins=20, color="#f5b041", edgecolor='black', alpha=0.8)
-		axes[1].set_xlabel("Mean Signal-to-Noise Ratio", fontsize=16)
-		#axes[1].set_title("S/N Distribution", fontsize=18)
-		axes[1].tick_params(axis='both', which='major', labelsize=14)
-		plt.tight_layout()
-		return axes
+		z,spectra = self.z,self.spectra
+		return _plot_redshift_signal2noise_distribution(z,spectra)
 	
 	@property
 	def plot_chi2(self):
-		import matplotlib.pyplot as plt
 		if not hasattr(self, "result"):
 			raise RuntimeError("self.result should exist to run this.")
-		chi2_model = self.result.chi2_red  # or whatever your model object is
-		chi2_model = np.asarray(chi2_model)
-
-		nan_mask = ~np.isfinite(chi2_model)
-		nan_idx = np.where(nan_mask)[0]
-		chi2_model = chi2_model[~nan_mask]
-		print(f"NaN / non-finite entries at indices: {nan_idx.tolist()}")
-		print(f"Number of NaNs / non-finite values: {nan_idx.size}")
-		#mask_range_model = (chi2_model > 0.) & (chi2_model < 5.)
-		#frac_model_0_5 = np.nanmean(mask_range_model) * 100.0
-
-		# --- Define bins from model only ---
-		chi2_min = chi2_model.min()
-		chi2_max = chi2_model.max()
-		bins = np.linspace(chi2_min, chi2_max, 40)
-
-		# --- Plot ---
-		fig, ax = plt.subplots(figsize=(10, 6))
-
-		ax.hist(
-			chi2_model,
-			bins=bins,
-			alpha=0.7,
-			color="#d62728",
-		   # label=fr"Model chi2 (median = {np.nanmedian(chi2_model):.2f})"
-		)
-
-		ax.set_xlabel(r"Reduced $\chi^2$", fontsize=18)
-		ax.set_ylabel("Number of spectra", fontsize=18)
+		return _plot_chi2(self.result)
 		
-		ax.tick_params(axis="both", labelsize=14)
-
-		ax.axvline(np.nanmedian(chi2_model), linestyle="--",label=fr"Reduced $\chi^2$ median = {np.nanmedian(chi2_model):.2f}",c="b")
-		ax.axvline(1.0, linestyle="--",label=fr"Reduced $\chi^2$ = 1",c="k")
-		ax.set_xlim(0.1,ax.get_xlim()[-1])
-		#textstr = (
-		#    fr"$0.<\chi^2_{{\rm red}}<5$ fraction: " 
-		 #   fr"Model: {frac_model_0_5:.1f}%"
-		#)
-
-		# ax.text(
-		#     0.3, 0.5,
-		#     textstr,
-		#     transform=ax.transAxes,
-		#     fontsize=20,
-		#     va="top",
-		#     bbox=dict(facecolor="white", alpha=0.7, edgecolor="none")
-		# )
-		ax.legend(fontsize=14, frameon=False)
-		fig.tight_layout()
-		plt.show()
-		#plt.tight_layout()
-		#plt.show()
 
 	def plot_param_distribution(self,param_name,no_log=False):
-		#TODO what about this plot but for posterior->
-		params_keys = self.result.params_dict.keys()
-		if param_name not in params_keys:
-			raise KeyError(f"param_name '{param_name}' is not available. " f"Available param names: {list(params_keys)}")
-		import pandas as pd
-		import matplotlib.pyplot as plt
-		#data = []
-
-		scale = self.result.scale
-		param_index = self.result.params_dict[param_name]
-		param_values = self.result.params[:,param_index]
-		init_value = float(self.result.initial_params[param_index])
-		if "amplitude" in param_name:
-				param_values /= scale
-		elif "logamp" in param_name:
-				param_values -= np.log10(scale)
-		
-
-		constraints = self.result.constraints[param_index]
-		if no_log:
-			constraints = 10**constraints
-			#constraints[1] = 10**constraints[1]
-			init_value = 10**init_value
-			param_values = 10**param_values
-			param_name = param_name.replace("log","")
-		bins = np.linspace(np.min(param_values),np.max(param_values), 40)
-		fig, ax = plt.subplots(figsize=(10, 6))
-
-		ax.hist(param_values, bins=bins, alpha=0.7, color="#2781d65c",)
-
-		ax.set_xlabel(param_name, fontsize=18)
-		ax.set_ylabel("Number of spectra", fontsize=18)
-		ax.set_title(f"param number {param_index}")
-		ax.tick_params(axis="both", labelsize=14)
-		ax.axvline(init_value, linestyle="--",label="init value",c="r")
-		ax.axvline(constraints[0], linestyle="--",label="min value",c="k")
-		ax.axvline(constraints[1], linestyle="--",label="max value",c="k")
-		ax.legend(fontsize=14, frameon=False)
-		fig.tight_layout()
-		plt.show()
-		return param_values
+		if not hasattr(self, "result"):
+			raise RuntimeError("self.result should exist to run this.")
+		kwargs = locals().copy()
+		kwargs.pop("self")
+		_plot_param_distribution(self.result,**kwargs)
 	
 	@property
 	def modelplot(self):
@@ -1013,6 +811,7 @@ class Sheapectral:
 				raise RuntimeError("No fit result found. Run `fitmodel()` first.")
 		return self.plotter
 
+
 	def _calcualte_d(self,cosmo=None,H0=70,Om0=0.3):
 		from astropy.cosmology import FlatLambdaCDM
 		from sheap.Utils.Constants import cm_per_mpc
@@ -1021,11 +820,38 @@ class Sheapectral:
 			self.cosmo = FlatLambdaCDM(H0=H0, Om0=Om0)
 		else:
 			self.cosmo = cosmo
-		#depending on the version this could change after 7.0.0 this change    
-		#self.d = self.cosmo.luminosity_distance(self.z).value * cm_per_mpc
+
 		d = self.cosmo.luminosity_distance(self.z).value * cm_per_mpc
 		return d
 	
+	def _recalculate_products(self,sampling_method=None,extra_products=False):
+		from sheap.MasterSampler.MasterSampler import MasterSampler
+		import time
+		from tqdm import tqdm
+		if hasattr(self.result, "posterior"):
+			keys = list(self.result.posterior.keys())
+			if len(keys)==1:
+				print(keys[0], "will be recalculated")
+				sampling_method = keys[0]
+			elif len(keys) >= 2:
+				self.result.posterior[sampling_method]
+			PM = MasterSampler(sheap = self)
+			PM.method = sampling_method
+			if sampling_method == "single":
+				SP = SheaProducts(samplerclass=PM,method="direct")
+				dic_posterior_params = SP.calculate_sheap_products(summarize=False,extra_products=extra_products)
+				self.result.posterior[sampling_method] = {"posterior_result": dic_posterior_params}
+			SP = SheaProducts(samplerclass=PM,method="sampled")
+			previous_producs = self.result.posterior[sampling_method]["posterior_result"]
+			names = list(previous_producs.keys())
+			iterator = tqdm(names, total=len(names), desc="Re-Getting posterior-params")
+			
+			for n, name_i in enumerate(iterator):#SP.calculate_sheap_products_sampled(n,samples,extra_products=True)
+				t0 = time.perf_counter()
+				self.result.posterior["montecarlo"]["posterior_result"][name_i].update(SP.calculate_sheap_products_sampled(n,previous_producs[name_i]["samples_phys"],extra_products=extra_products))	
+				t1 = time.perf_counter()
+				iterator.set_postfix({"it_s": f"{(t1 - t0):.4f}"})
+
 #  def _build_params_class(self,initial_params,shared_params=[]):
 # 		tied_map = {T[1]: T[2:] for  T in self.dependencies}
 # 		self.tied_map  = flatten_tied_map(tied_map)

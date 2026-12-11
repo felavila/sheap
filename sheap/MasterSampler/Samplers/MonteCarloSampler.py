@@ -95,7 +95,7 @@ class MonteCarloSampler:
 		self.best_params = descale_amp(self.params_dict,self.params,self.scale).astype(jnp.float32) #thescaled
 
 
-	def _sample_params_(self, num_samples: int = 100, key_seed: int = 0, summarize=True,**kwargs) -> jnp.ndarray:
+	def sample_params_(self, num_samples: int = 100, key_seed: int = 0, summarize=True,**kwargs) -> jnp.ndarray:
 		#This one is the official one 
 		from tqdm import tqdm
 		norm_spectra = self.norm_spectra

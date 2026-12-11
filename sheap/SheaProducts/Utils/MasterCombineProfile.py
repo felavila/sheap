@@ -64,15 +64,16 @@ class MasterCombineProfile:
 		out = []
 
 		for line in self.LINES_TO_COMBINE:
-
+			#print("oli",line)
 			kwargs = dict(basic_params=basic_params,line=line, C_KMS=self.C_KMS,full_cont_profile=self.full_cont_profile_NONE,full_cont_params=full_cont_params,)
-
+			#print(kwargs)
 			L = combine_classical(**kwargs)
-
+			#print("pase combine")
 			if L is not None:
 				out.append((line, L))
 
 			if line == "MgII":
+				#print("oli")
 				for i in range(self.n_broad):
 					L = combine_classical(**kwargs, ncomp=i+1)
 					if L is not None:
@@ -117,6 +118,8 @@ def combine_classical(basic_params,line,full_cont_profile=None,full_cont_params=
 	broad_params = basic_params.get("broad", {})
 	if line=="MgII":
 		idx_broad = np.array([i for i,L in enumerate(broad_params.get("lines",[])) if ("mgii" in L.lower())])
+		if len(idx_broad) < 2:
+			return
 		components =  np.array(broad_params["component"])[idx_broad]
 		if ncomp:
 			idx_broad = idx_broad[components==ncomp]
