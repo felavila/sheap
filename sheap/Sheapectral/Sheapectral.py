@@ -158,7 +158,7 @@ class Sheapectral:
 		verbose=True,
 		spectral_path = None,
 		instrument = "None",
-		**kwargs,):
+		):
 		
 		"""
 		Initialize Sheapectral object, load and optionally correct spectra.
